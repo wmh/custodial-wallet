@@ -1,0 +1,6 @@
+*.env
+.env
+/custodial-wallet
+*.exe
+bin/
+config.yaml

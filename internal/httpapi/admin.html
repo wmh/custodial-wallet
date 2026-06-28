@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Custodial Wallet · Ops Console</title>
+<style>
+  :root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--fg:#e2e8f0;--mut:#94a3b8;--acc:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--fg)}
+  header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  header .env{color:var(--mut);font-size:12px}
+  .layout{display:flex;min-height:calc(100vh - 49px)}
+  nav{width:180px;background:var(--panel);border-right:1px solid var(--line);padding:10px 0}
+  nav a{display:block;padding:10px 20px;color:var(--mut);cursor:pointer;border-left:3px solid transparent;text-decoration:none}
+  nav a:hover{color:var(--fg)}
+  nav a.active{color:var(--fg);border-left-color:var(--acc);background:#0b1220}
+  main{flex:1;padding:20px;overflow:auto}
+  .panel{display:none}
+  .panel.active{display:block}
+  .panel h2{margin:0 0 14px;font-size:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+  .card h3{margin:0 0 12px;font-size:14px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+  label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
+  input,select{width:100%;padding:8px 10px;background:#0b1220;border:1px solid var(--line);border-radius:6px;color:var(--fg);font:inherit}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .row>div{flex:1;min-width:160px}
+  button{margin-top:12px;padding:8px 14px;background:var(--acc);color:#04263a;border:0;border-radius:6px;font-weight:600;cursor:pointer}
+  button.ghost{background:#0b1220;color:var(--fg);border:1px solid var(--line)}
+  button:hover{filter:brightness(1.08)}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--mut);font-weight:600}
+  td.mono,.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)}
+  .tag.warn{color:var(--warn);border-color:var(--warn)}
+  .tag.err{color:var(--err);border-color:var(--err)}
+  .copy{cursor:pointer;color:var(--acc)}
+  a.ext{color:var(--acc);text-decoration:none}
+  a.ext:hover{text-decoration:underline}
+  pre{background:#0b1220;border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;max-height:240px;font-size:12px}
+  .secret{background:#0b1220;border:1px dashed var(--warn);border-radius:6px;padding:12px;margin-top:10px}
+  #toast{position:fixed;right:20px;bottom:20px;max-width:380px;padding:12px 16px;border-radius:8px;background:var(--panel);border:1px solid var(--line);display:none}
+  #toast.err{border-color:var(--err)} #toast.ok{border-color:var(--ok)}
+  .muted{color:var(--mut)}
+  .inline{display:flex;gap:8px;align-items:flex-end}
+  .inline>div{flex:1}
+  .inline button{margin-top:0}
+</style>
+</head>
+<body>
+<header>
+  <h1 data-i18n="app.h1">🔐 Custodial Wallet · Ops Console</h1>
+  <span class="env">internal ops · <span id="base"></span></span>
+  <span style="flex:1"></span>
+  <select id="lang" style="width:auto" onchange="setLang(this.value)">
+    <option value="en">English</option>
+    <option value="zh-Hant">繁體中文</option>
+  </select>
+  <span class="muted" data-i18n="hdr.activeAccount">Active account:</span>
+  <select id="globalAccount" style="width:auto;min-width:220px" onchange="onAccountChange()"></select>
+</header>
+<div class="layout">
+  <nav id="nav">
+    <a data-tab="accounts" class="active" data-i18n="nav.accounts">Accounts</a>
+    <a data-tab="wallets" data-i18n="nav.wallets">Wallets</a>
+    <a data-tab="balances" data-i18n="nav.balances">Balances</a>
+    <a data-tab="deposits" data-i18n="nav.deposits">Deposits</a>
+    <a data-tab="withdrawals" data-i18n="nav.withdrawals">Withdrawals</a>
+    <a data-tab="concentration" data-i18n="nav.concentration">Concentration</a>
+    <a data-tab="chain" data-i18n="nav.chain">Chain ops</a>
+    <a data-tab="coins" data-i18n="nav.coins">Coins</a>
+    <a data-tab="adjust" data-i18n="nav.adjust">Corrections</a>
+  </nav>
+  <main>
+    <!-- ACCOUNTS -->
+    <section class="panel active" id="tab-accounts">
+      <h2 data-i18n="acc.h2">Account management</h2>
+      <div class="card">
+        <h3 data-i18n="acc.create.h3">Create integrator account</h3>
+        <div class="row">
+          <div><label data-i18n="f.name">Name</label><input id="accName" placeholder="my-exchange"></div>
+          <div style="max-width:200px"><label data-i18n="f.mode">Mode</label>
+            <select id="accMode"><option value="live" data-i18n="opt.mode.live">live (production)</option><option value="test" data-i18n="opt.mode.test">test (secret recoverable)</option></select>
+          </div>
+          <div><label data-i18n="f.callbackOpt">Webhook callback URL (optional)</label><input id="accCallback" placeholder="https://exchange/callback"></div>
+        </div>
+        <button onclick="createAccount()" data-i18n="btn.create">Create</button>
+        <p class="muted" data-i18n="acc.create.help">live secrets are never recoverable; test secrets can be revealed by operators via reveal-secret (testing only). The callback URL receives signed deposit/withdrawal events.</p>
+        <div id="newSecret"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="acc.cb.h3">Update active account's webhook URL</h3>
+        <div class="inline">
+          <div><label data-i18n="f.callbackURL">callback URL</label><input id="cbURL" data-i18n-ph="ph.cbURL" placeholder="https://exchange/callback (empty = disabled)"></div>
+          <button onclick="setCallback()" data-i18n="btn.save">Save</button>
+          <button class="ghost" onclick="loadWebhooks()" data-i18n="btn.webhookLog">Delivery log</button>
+        </div>
+        <div id="webhooksTable"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="acc.list.h3">Accounts</h3>
+        <button class="ghost" onclick="loadAccounts()" data-i18n="btn.refresh">Refresh</button>
+        <div id="accountsTable"></div>
+      </div>
+    </section>
+
+    <!-- WALLETS -->
+    <section class="panel" id="tab-wallets">
+      <h2 data-i18n="wal.h2">Wallets / addresses</h2>
+      <div class="card">
+        <h3 data-i18n="wal.gen.h3">Generate custodial address</h3>
+        <div class="inline">
+          <div><label data-i18n="f.chain">Chain</label><select id="walletChain"></select></div>
+          <div style="max-width:200px"><label data-i18n="f.type">Type</label>
+            <select id="walletType"><option value="deposit" data-i18n="opt.type.deposit">deposit (user)</option><option value="hot" data-i18n="opt.type.hot">hot (operational)</option><option value="fee" data-i18n="opt.type.fee">fee (gas wallet)</option></select>
+          </div>
+          <button onclick="createAddress()" data-i18n="btn.genAddr">Generate</button>
+        </div>
+        <p class="muted" data-i18n="wal.help">Each call generates a new key (AES-GCM encrypted), owned by the active account above. deposit = user receiving address; hot = operational wallet (withdrawal / sweep destination); fee = gas wallet (funds ERC20 sweep gas, falls back to hot). Same key custody; only the usage tag differs.</p>
+      </div>
+      <div class="card">
+        <h3 data-i18n="wal.list.h3">Addresses</h3>
+        <button class="ghost" onclick="loadAddresses()" data-i18n="btn.refresh">Refresh</button>
+        <div id="addressesTable"></div>
+      </div>
+    </section>
+
+    <!-- BALANCES -->
+    <section class="panel" id="tab-balances">
+      <h2 data-i18n="bal.h2">Balance lookup</h2>
+      <div class="card">
+        <div class="inline">
+          <div><label data-i18n="f.address">Address</label><input id="balAddr" placeholder="0x..."></div>
+          <button onclick="loadBalances()" data-i18n="btn.ledgerBal">Ledger balance</button>
+        </div>
+        <div id="balancesTable"></div>
+        <div class="inline" style="margin-top:10px">
+          <div style="max-width:160px"><label data-i18n="f.chain">Chain</label><select id="obChain"></select></div>
+          <div style="max-width:160px"><label data-i18n="f.coin">Coin</label><input id="obCoin" placeholder="ETH"></div>
+          <button class="ghost" onclick="onchainBalance()" data-i18n="btn.onchainBal">On-chain balance (vs ledger)</button>
+        </div>
+        <div id="onchainOut" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="bal.ledger.h3">Ledger entries (append-only)</h3>
+        <div id="ledgerTable"><p class="muted" data-i18n="bal.ledger.empty">Look up an address above</p></div>
+      </div>
+    </section>
+
+    <!-- DEPOSITS -->
+    <section class="panel" id="tab-deposits">
+      <h2 data-i18n="dep.h2">Deposits</h2>
+      <div class="card">
+        <div class="row">
+          <div><label data-i18n="f.coinOpt">Coin (optional)</label><input id="depCoin" placeholder="ETH"></div>
+          <div><label data-i18n="f.statusOpt">Status (optional)</label>
+            <select id="depStatus"><option value="" data-i18n="opt.all">All</option><option>detected</option><option>confirmed</option><option>failed</option></select>
+          </div>
+          <div><label data-i18n="f.addressOpt">Address (optional)</label><input id="depAddr" placeholder="0x..."></div>
+        </div>
+        <button onclick="loadDeposits()" data-i18n="btn.query">Query</button>
+        <div id="depositsTable"></div>
+      </div>
+    </section>
+
+    <!-- WITHDRAWALS -->
+    <section class="panel" id="tab-withdrawals">
+      <h2 data-i18n="wd.h2">Withdrawals</h2>
+      <div class="card">
+        <h3 data-i18n="wd.create.h3">Create withdrawal</h3>
+        <div class="row">
+          <div><label data-i18n="f.clientId">client_withdraw_id (idempotency key)</label><input id="wdId" placeholder="wd-1"></div>
+          <div><label data-i18n="f.chain">Chain</label><select id="wdChain"></select></div>
+          <div><label data-i18n="f.coin">Coin</label><input id="wdCoin" placeholder="ETH"></div>
+        </div>
+        <div class="row">
+          <div><label data-i18n="f.fromOpt">Source address (optional, auto if empty)</label><input id="wdFrom" placeholder="0x..."></div>
+          <div><label data-i18n="f.to">Destination address</label><input id="wdTo" placeholder="0x..."></div>
+          <div><label data-i18n="f.amountHuman">Amount (human)</label><input id="wdAmount" placeholder="0.001"></div>
+        </div>
+        <button onclick="createWithdrawal()" data-i18n="btn.createWd">Create withdrawal</button>
+      </div>
+      <div class="card">
+        <h3 data-i18n="wd.list.h3">Withdrawals</h3>
+        <button class="ghost" onclick="loadWithdrawals()" data-i18n="btn.refresh">Refresh</button>
+        <div id="withdrawalsTable"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="wd.stuck.h3">Stuck / bump (RBF)</h3>
+        <p class="muted" data-i18n="wd.stuck.help">Lists withdrawals still unconfirmed 25+ blocks after broadcast; bump re-sends with the same nonce and +25% gas.</p>
+        <div class="inline">
+          <div style="max-width:160px"><label data-i18n="f.chain">Chain</label><select id="stuckChain"></select></div>
+          <button onclick="loadStuck()" data-i18n="btn.queryStuck">List stuck</button>
+        </div>
+        <div id="stuckTable"></div>
+      </div>
+    </section>
+
+    <!-- CONCENTRATION -->
+    <section class="panel" id="tab-concentration">
+      <h2 data-i18n="con.h2">Concentration (deposit → hot wallet)</h2>
+      <p class="muted" data-i18n="con.help">Sweep deposit-address funds into the active account's hot address on the chain (create a type=hot address first). Native is one step; ERC20 funds gas from the hot wallet to the deposit address first, then sweeps (two-step, needs ETH in the hot wallet). Booked on confirmation, with ledger audit.</p>
+      <div class="card">
+        <h3 data-i18n="con.start.h3">Start concentration</h3>
+        <div class="row">
+          <div><label data-i18n="f.chain">Chain</label><select id="concChain"></select></div>
+          <div><label data-i18n="f.coin">Coin</label><input id="concCoin" data-i18n-ph="ph.coinExample" placeholder="ETH or USDC"></div>
+          <div><label data-i18n="f.addrConcOpt">Source address (optional, empty = all eligible)</label><input id="concAddr" data-i18n-ph="ph.depositAddr" placeholder="0x... (deposit address)"></div>
+        </div>
+        <button onclick="concentrate()" data-i18n="btn.startConc">Start</button>
+        <button class="ghost" onclick="concentrateAdvance()" data-i18n="btn.advance">Advance manually (if indexer not running)</button>
+      </div>
+      <div class="card">
+        <h3 data-i18n="con.list.h3">Concentrations</h3>
+        <button class="ghost" onclick="loadConcentrations()" data-i18n="btn.refresh">Refresh</button>
+        <div id="concentrationTable"></div>
+      </div>
+    </section>
+
+    <!-- CHAIN OPS -->
+    <section class="panel" id="tab-chain">
+      <h2 data-i18n="ch.h2">Chain data updates</h2>
+      <div class="card">
+        <h3 data-i18n="ch.head.h3">Head block</h3>
+        <div class="inline">
+          <div><label data-i18n="f.chain">Chain</label><select id="opChain"></select></div>
+          <button onclick="getHead()" data-i18n="btn.getHead">Get head</button>
+        </div>
+        <div id="headOut" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h3 data-i18n="ch.rb.h3">Rescan a block</h3>
+        <div class="inline">
+          <div><label data-i18n="f.blockNum">Block number</label><input id="rbNumber" placeholder="11149212"></div>
+          <button onclick="rescanBlock()" data-i18n="btn.rescanBlock">Rescan block</button>
+        </div>
+        <label style="margin-top:10px"><input type="checkbox" id="rbReconcile" style="width:auto"> <span data-i18n="ch.reconcile.block">Reconcile (correct already-booked data: reverse old, apply new)</span></label>
+      </div>
+      <div class="card">
+        <h3 data-i18n="ch.rt.h3">Rescan a tx (deposit / withdrawal confirm)</h3>
+        <div class="inline">
+          <div><label>tx_hash</label><input id="rtHash" placeholder="0x..."></div>
+          <button onclick="rescanTx()" data-i18n="btn.rescanTx">Rescan tx</button>
+        </div>
+        <label style="margin-top:10px"><input type="checkbox" id="rtReconcile" style="width:auto"> <span data-i18n="ch.reconcile.tx">Reconcile (incl. back-charging fees)</span></label>
+      </div>
+      <div class="card">
+        <h3 data-i18n="ch.ingest.h3">External scanner report · deposit</h3>
+        <p class="muted" data-i18n="ch.ingest.help">Other-language scanners use this endpoint; the form is for manual testing.</p>
+        <div class="row">
+          <div><label data-i18n="f.coin">Coin</label><input id="igCoin" placeholder="ETH"></div>
+          <div><label data-i18n="f.block">Block</label><input id="igBlock" placeholder="11149212"></div>
+          <div><label>log_index</label><input id="igLog" placeholder="0"></div>
+        </div>
+        <div class="row">
+          <div><label>from</label><input id="igFrom" placeholder="0x..."></div>
+          <div><label data-i18n="f.toOurs">to (our address)</label><input id="igTo" placeholder="0x..."></div>
+        </div>
+        <div class="row">
+          <div><label data-i18n="f.amountBase">amount_base (smallest unit)</label><input id="igAmt" placeholder="2500000000000000000"></div>
+          <div><label>confirmations</label><input id="igConf" placeholder="12"></div>
+        </div>
+        <button onclick="ingestDeposit()" data-i18n="btn.ingest">Report deposit</button>
+      </div>
+    </section>
+
+    <!-- COINS -->
+    <section class="panel" id="tab-coins">
+      <h2 data-i18n="coin.h2">Coin / token management</h2>
+      <p class="muted" data-i18n="coin.help">Add an ERC20 token as one row (chain + contract + decimals); the scanner auto-detects its transfers into watched addresses. Leave the contract empty for native coins. Decimals must be correct.</p>
+      <div class="card">
+        <h3 data-i18n="coin.up.h3">Add / update coin</h3>
+        <div class="row">
+          <div><label data-i18n="f.chain">Chain</label><select id="coinChain"></select></div>
+          <div><label data-i18n="f.symbol">Symbol</label><input id="coinSymbol" placeholder="USDC"></div>
+          <div><label data-i18n="f.contractOpt">Contract address (empty = native)</label><input id="coinContract" placeholder="0x..."></div>
+        </div>
+        <div class="row">
+          <div><label data-i18n="f.decimals">decimals</label><input id="coinDecimals" placeholder="6"></div>
+          <div><label data-i18n="f.minConc">min_concentration (base)</label><input id="coinMin" placeholder="0"></div>
+          <div><label data-i18n="f.canFlags">Deposit / withdraw</label>
+            <select id="coinFlags"><option value="11" data-i18n="opt.flags.11">deposit + withdraw</option><option value="10" data-i18n="opt.flags.10">deposit only</option><option value="01" data-i18n="opt.flags.01">withdraw only</option><option value="00" data-i18n="opt.flags.00">both disabled</option></select>
+          </div>
+        </div>
+        <div class="row">
+          <div><label data-i18n="f.maxW">max_withdraw (base, 0 = unlimited)</label><input id="coinMaxW" placeholder="0"></div>
+          <div><label data-i18n="f.maxWD">max_withdraw_daily (base, 0 = unlimited)</label><input id="coinMaxWD" placeholder="0"></div>
+        </div>
+        <button onclick="upsertCoin()" data-i18n="btn.save">Save</button>
+      </div>
+      <div class="card">
+        <h3 data-i18n="coin.list.h3">Coins</h3>
+        <button class="ghost" onclick="loadCoins()" data-i18n="btn.refresh">Refresh</button>
+        <div id="coinsTable"></div>
+      </div>
+    </section>
+
+    <!-- ADJUST / CORRECTION -->
+    <section class="panel" id="tab-adjust">
+      <h2 data-i18n="adj.h2">Manual correction / adjustment</h2>
+      <p class="muted" data-i18n="adj.help">For errors on-chain truth can't derive (wrong account, duplicate, phantom). If the chain is right and only the bookkeeping is wrong (amount/fee), use Chain ops → rescan with reconcile instead. Everything is written to ledger_entries; balances are floored at 0.</p>
+      <div class="card">
+        <h3 data-i18n="adj.void.h3">Void a deposit (auto-reverses its credit)</h3>
+        <div class="row">
+          <div><label data-i18n="f.depositId">deposit id</label><input id="vdId" data-i18n-ph="ph.eg1" placeholder="e.g. 1"></div>
+          <div><label data-i18n="f.operator">Operator</label><input id="vdOp" data-i18n-ph="ph.operator" placeholder="ops name/id"></div>
+          <div><label data-i18n="f.reason">Reason</label><input id="vdNote" data-i18n-ph="ph.voidReason" placeholder="why voided"></div>
+        </div>
+        <button onclick="voidDeposit()" data-i18n="btn.void">Void deposit</button>
+      </div>
+      <div class="card">
+        <h3 data-i18n="adj.bal.h3">Adjust balance (signed delta, base units)</h3>
+        <div class="row">
+          <div><label data-i18n="f.address">Address</label><input id="adAddr" placeholder="0x..."></div>
+          <div><label data-i18n="f.chain">Chain</label><select id="adChain"></select></div>
+          <div><label data-i18n="f.coin">Coin</label><input id="adCoin" placeholder="ETH"></div>
+        </div>
+        <div class="row">
+          <div><label data-i18n="f.deltaBase">delta (base, negative = debit)</label><input id="adDelta" placeholder="-500000000000000000"></div>
+          <div><label data-i18n="f.operator">Operator</label><input id="adOp" data-i18n-ph="ph.operator" placeholder="ops name/id"></div>
+          <div><label data-i18n="f.reason">Reason</label><input id="adNote" data-i18n-ph="ph.reason" placeholder="reason"></div>
+        </div>
+        <button onclick="adjustBalance()" data-i18n="btn.applyAdj">Apply adjustment</button>
+      </div>
+    </section>
+
+    <div class="card">
+      <h3 data-i18n="raw.h3">Raw response</h3>
+      <pre id="raw" data-i18n="raw.placeholder">// responses appear here</pre>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+// ---- i18n ----
+const I18N = {
+  en: {
+    'app.h1':'🔐 Custodial Wallet · Ops Console','app.title':'Custodial Wallet · Ops Console',
+    'hdr.activeAccount':'Active account:',
+    'nav.accounts':'Accounts','nav.wallets':'Wallets','nav.balances':'Balances','nav.deposits':'Deposits',
+    'nav.withdrawals':'Withdrawals','nav.concentration':'Concentration','nav.chain':'Chain ops','nav.coins':'Coins','nav.adjust':'Corrections',
+    'acc.h2':'Account management','acc.create.h3':'Create integrator account',
+    'f.name':'Name','f.mode':'Mode','opt.mode.live':'live (production)','opt.mode.test':'test (secret recoverable)',
+    'f.callbackOpt':'Webhook callback URL (optional)','btn.create':'Create',
+    'acc.create.help':'live secrets are never recoverable; test secrets can be revealed by operators via reveal-secret (testing only). The callback URL receives signed deposit/withdrawal events.',
+    'acc.cb.h3':"Update active account's webhook URL",'f.callbackURL':'callback URL','ph.cbURL':'https://exchange/callback (empty = disabled)',
+    'btn.save':'Save','btn.webhookLog':'Delivery log','acc.list.h3':'Accounts','btn.refresh':'Refresh',
+    'wal.h2':'Wallets / addresses','wal.gen.h3':'Generate custodial address','f.chain':'Chain','f.type':'Type',
+    'opt.type.deposit':'deposit (user)','opt.type.hot':'hot (operational)','opt.type.fee':'fee (gas wallet)','btn.genAddr':'Generate',
+    'wal.help':'Each call generates a new key (AES-GCM encrypted), owned by the active account above. deposit = user receiving address; hot = operational wallet (withdrawal / sweep destination); fee = gas wallet (funds ERC20 sweep gas, falls back to hot). Same key custody; only the usage tag differs.',
+    'wal.list.h3':'Addresses',
+    'bal.h2':'Balance lookup','f.address':'Address','btn.ledgerBal':'Ledger balance','f.coin':'Coin',
+    'btn.onchainBal':'On-chain balance (vs ledger)','bal.ledger.h3':'Ledger entries (append-only)','bal.ledger.empty':'Look up an address above',
+    'dep.h2':'Deposits','f.coinOpt':'Coin (optional)','f.statusOpt':'Status (optional)','opt.all':'All','f.addressOpt':'Address (optional)','btn.query':'Query',
+    'wd.h2':'Withdrawals','wd.create.h3':'Create withdrawal','f.clientId':'client_withdraw_id (idempotency key)',
+    'f.fromOpt':'Source address (optional, auto if empty)','f.to':'Destination address','f.amountHuman':'Amount (human)','btn.createWd':'Create withdrawal',
+    'wd.list.h3':'Withdrawals','wd.stuck.h3':'Stuck / bump (RBF)',
+    'wd.stuck.help':'Lists withdrawals still unconfirmed 25+ blocks after broadcast; bump re-sends with the same nonce and +25% gas.','btn.queryStuck':'List stuck',
+    'con.h2':'Concentration (deposit → hot wallet)',
+    'con.help':"Sweep deposit-address funds into the active account's hot address on the chain (create a type=hot address first). Native is one step; ERC20 funds gas from the hot wallet to the deposit address first, then sweeps (two-step, needs ETH in the hot wallet). Booked on confirmation, with ledger audit.",
+    'con.start.h3':'Start concentration','ph.coinExample':'ETH or USDC','f.addrConcOpt':'Source address (optional, empty = all eligible)','ph.depositAddr':'0x... (deposit address)',
+    'btn.startConc':'Start','btn.advance':'Advance manually (if indexer not running)','con.list.h3':'Concentrations',
+    'ch.h2':'Chain data updates','ch.head.h3':'Head block','btn.getHead':'Get head','ch.rb.h3':'Rescan a block','f.blockNum':'Block number','btn.rescanBlock':'Rescan block',
+    'ch.reconcile.block':'Reconcile (correct already-booked data: reverse old, apply new)','ch.rt.h3':'Rescan a tx (deposit / withdrawal confirm)','btn.rescanTx':'Rescan tx',
+    'ch.reconcile.tx':'Reconcile (incl. back-charging fees)','ch.ingest.h3':'External scanner report · deposit','ch.ingest.help':'Other-language scanners use this endpoint; the form is for manual testing.',
+    'f.block':'Block','f.toOurs':'to (our address)','f.amountBase':'amount_base (smallest unit)','btn.ingest':'Report deposit',
+    'coin.h2':'Coin / token management','coin.help':'Add an ERC20 token as one row (chain + contract + decimals); the scanner auto-detects its transfers into watched addresses. Leave the contract empty for native coins. Decimals must be correct.',
+    'coin.up.h3':'Add / update coin','f.symbol':'Symbol','f.contractOpt':'Contract address (empty = native)','f.decimals':'decimals','f.minConc':'min_concentration (base)','f.canFlags':'Deposit / withdraw',
+    'opt.flags.11':'deposit + withdraw','opt.flags.10':'deposit only','opt.flags.01':'withdraw only','opt.flags.00':'both disabled',
+    'f.maxW':'max_withdraw (base, 0 = unlimited)','f.maxWD':'max_withdraw_daily (base, 0 = unlimited)','coin.list.h3':'Coins',
+    'adj.h2':'Manual correction / adjustment','adj.help':'For errors on-chain truth cannot derive (wrong account, duplicate, phantom). If the chain is right and only the bookkeeping is wrong (amount/fee), use Chain ops → rescan with reconcile instead. Everything is written to ledger_entries; balances are floored at 0.',
+    'adj.void.h3':'Void a deposit (auto-reverses its credit)','f.depositId':'deposit id','ph.eg1':'e.g. 1','f.operator':'Operator','ph.operator':'ops name/id','f.reason':'Reason','ph.voidReason':'why voided','btn.void':'Void deposit',
+    'adj.bal.h3':'Adjust balance (signed delta, base units)','f.deltaBase':'delta (base, negative = debit)','ph.reason':'reason','btn.applyAdj':'Apply adjustment',
+    'raw.h3':'Raw response','raw.placeholder':'// responses appear here',
+    // columns
+    'col.id':'ID','col.name':'Name','col.apiKey':'API Key','col.mode':'Mode','col.status':'Status','col.createdAt':'Created',
+    'col.event':'Event','col.ref':'Ref','col.success':'OK','col.http':'HTTP','col.attempts':'Tries','col.error':'Error','col.time':'Time',
+    'col.chain':'Chain','col.address':'Address','col.type':'Type','col.action':'Action','col.coin':'Coin','col.amount':'Amount',
+    'col.available':'Available','col.locked':'Locked','col.availableBase':'Available(base)','col.reason':'Reason','col.deltaAmount':'ΔAmount',
+    'col.deltaLocked':'ΔLocked','col.amountAfter':'After','col.tx':'tx','col.block':'Block','col.confirmations':'Confs','col.to':'to',
+    'col.clientId':'client_id','col.fee':'Fee','col.from':'from','col.toHot':'to(hot)','col.gasFundTx':'gas-fund tx','col.sweepTx':'sweep tx',
+    'col.symbol':'Symbol','col.contract':'Contract','col.decimals':'decimals','col.canDeposit':'Deposit','col.canWithdraw':'Withdraw',
+    'col.minConc':'Min conc.','col.maxW':'Single cap','col.maxWD':'Daily cap',
+    // dynamic
+    'bal.addrLabel':'Address: ','head.out':'{chain} head block: {h}','onchain.out':'{coin} on-chain: {v} (base {b})',
+    'table.empty':'(no data)','msg.selectAccount':'Select an account first','stuck.empty':'(no stuck withdrawals)',
+    'btn.viewBalance':'Balance','btn.bump':'Bump','btn.copy':'Copy',
+    'sec.created':'Account #{id} created.','sec.apiKey':'api_key:','sec.apiSecret':'api_secret (shown once):',
+    // toasts
+    'toast.copied':'Copied','toast.needName':'Enter a name','toast.selectAccount':'Select an account first',
+    'toast.createOrSelectAccount':'Create/select an account first','toast.cbUpdated':'callback URL updated','toast.addrGenerated':'Address generated',
+    'toast.needAddress':'Enter an address','toast.needAddressFirst':'Enter the address first','toast.wdStatus':'Withdrawal: {s}',
+    'toast.needBlock':'Enter a block number','toast.rescannedBlock':'Rescanned block {n}{r}','toast.reconcileSuffix':' (reconcile)',
+    'toast.needTx':'Enter a tx_hash','toast.rescannedTx':'Rescanned tx{r}','toast.ingested':'Deposit reported',
+    'confirm.bump':'Bump withdrawal #{id} with same nonce, +25% gas?','toast.bumped':'Bumped, new tx: {tx}',
+    'toast.needCoin':'Enter a coin','toast.concStarted':'Started {n} concentration(s)','toast.advanced':'Advanced',
+    'toast.needSymbol':'Enter a Symbol','toast.coinSaved':'Coin {s} saved','toast.needDepositId':'Enter a deposit id','toast.needOperator':'Enter an operator',
+    'confirm.void':'Void deposit #{id}? Its credited amount will be reversed (audited).','toast.voided':'Voided deposit #{id}',
+    'toast.needDelta':'Enter a delta','confirm.adjust':'Adjust {addr} by {delta} (base)? This is audited.','toast.adjusted':'Adjustment applied',
+    // statuses
+    'status.confirmed':'confirmed','status.success':'success','status.detected':'detected','status.pending':'pending','status.sent':'sent',
+    'status.signed':'signed','status.gas_funding':'gas_funding','status.gas_funded':'gas_funded','status.sweeping':'sweeping',
+    'status.failed':'failed','status.reject':'reject','status.voided':'voided','status.active':'active',
+  },
+  'zh-Hant': {
+    'app.h1':'🔐 代管錢包 · 運營控制台','app.title':'代管錢包 · 運營控制台',
+    'hdr.activeAccount':'作用帳號：',
+    'nav.accounts':'帳號','nav.wallets':'錢包 / 地址','nav.balances':'餘額','nav.deposits':'入金',
+    'nav.withdrawals':'提幣','nav.concentration':'歸集','nav.chain':'鏈上操作','nav.coins':'幣種','nav.adjust':'沖正 / 調整',
+    'acc.h2':'帳號管理','acc.create.h3':'建立整合方帳號',
+    'f.name':'名稱','f.mode':'模式','opt.mode.live':'live（正式）','opt.mode.test':'test（可還原 secret）',
+    'f.callbackOpt':'Webhook callback URL（選填）','btn.create':'建立',
+    'acc.create.help':'live 帳號的 secret 永不可還原；test 帳號可由運營用 reveal-secret 還原（僅供測試）。callback URL 用於入金/提幣事件推播（HMAC 簽章）。',
+    'acc.cb.h3':'更新作用帳號的 Webhook URL','f.callbackURL':'callback URL','ph.cbURL':'https://exchange/callback（留空＝停用）',
+    'btn.save':'儲存','btn.webhookLog':'查回呼紀錄','acc.list.h3':'帳號列表','btn.refresh':'重新整理',
+    'wal.h2':'錢包 / 地址','wal.gen.h3':'產生代管地址','f.chain':'鏈','f.type':'類型',
+    'opt.type.deposit':'deposit（用戶入金）','opt.type.hot':'hot（營運熱錢包）','opt.type.fee':'fee（gas 錢包）','btn.genAddr':'產生地址',
+    'wal.help':'每次產生一把新私鑰（AES-GCM 加密入庫），歸屬到上方「作用帳號」。deposit＝用戶入金地址；hot＝營運熱錢包（出金/歸集目的地）；fee＝gas 錢包（ERC20 歸集撥 gas，沒設則退回用 hot）。私鑰保管方式相同，差別只在用途標記。',
+    'wal.list.h3':'地址列表',
+    'bal.h2':'餘額查詢','f.address':'地址','btn.ledgerBal':'查帳本餘額','f.coin':'幣種',
+    'btn.onchainBal':'查鏈上餘額（對照帳本）','bal.ledger.h3':'異動明細 / 對帳日誌（append-only）','bal.ledger.empty':'查詢上方地址後顯示',
+    'dep.h2':'入金紀錄','f.coinOpt':'幣種（選填）','f.statusOpt':'狀態（選填）','opt.all':'全部','f.addressOpt':'地址（選填）','btn.query':'查詢',
+    'wd.h2':'提幣','wd.create.h3':'發起提幣','f.clientId':'client_withdraw_id（冪等鍵）',
+    'f.fromOpt':'來源地址（選填，留空自動選）','f.to':'目標地址','f.amountHuman':'數量（human）','btn.createWd':'發起提幣',
+    'wd.list.h3':'提幣列表','wd.stuck.h3':'卡單 / 加速（RBF）',
+    'wd.stuck.help':'列出廣播後逾 25 個區塊仍未確認的提幣；可用同 nonce、+25% gas 重送加速。','btn.queryStuck':'查卡單',
+    'con.h2':'歸集（deposit → hot 錢包）',
+    'con.help':'把 deposit 地址的資金掃進「作用帳號」在該鏈的 hot 地址（需先建一個 type=hot 地址）。原生幣單段直接掃；ERC20 由 hot 錢包先撥 gas 給 deposit 地址再掃（兩段式，需 hot 錢包有 ETH）。確認後才記帳，並寫入 ledger 稽核。',
+    'con.start.h3':'發起歸集','ph.coinExample':'ETH 或 USDC','f.addrConcOpt':'來源地址（選填，留空＝掃全部符合門檻）','ph.depositAddr':'0x...（deposit 地址）',
+    'btn.startConc':'發起歸集','btn.advance':'手動推進（未跑 indexer 時）','con.list.h3':'歸集列表',
+    'ch.h2':'鏈上數據更新','ch.head.h3':'鏈頭高度','btn.getHead':'查鏈頭','ch.rb.h3':'重掃單一區塊','f.blockNum':'區塊高度','btn.rescanBlock':'重掃區塊',
+    'ch.reconcile.block':'重新對帳 reconcile（修正已入帳的舊資料：先反轉舊額、再套用新額）','ch.rt.h3':'重掃單一交易（入金 / 提幣確認）','btn.rescanTx':'重掃交易',
+    'ch.reconcile.tx':'重新對帳 reconcile（含補扣手續費等更正）','ch.ingest.h3':'外部掃鏈回報 · 入金','ch.ingest.help':'異語言掃鏈程式可走此入口；以下表單供手動測試。',
+    'f.block':'區塊','f.toOurs':'to（我方地址）','f.amountBase':'amount_base（最小單位）','btn.ingest':'回報入金',
+    'coin.h2':'幣種 / 代幣管理','coin.help':'新增 ERC20 代幣只要在此加一列（chain + 合約地址 + decimals）；掃鏈會自動偵測該合約轉入監控地址的入金。原生幣合約地址留空。decimals 必須正確。',
+    'coin.up.h3':'新增 / 更新幣種','f.symbol':'Symbol','f.contractOpt':'合約地址（原生留空）','f.decimals':'decimals','f.minConc':'歸集門檻 min_concentration（base）','f.canFlags':'可入金 / 可出金',
+    'opt.flags.11':'可入金 + 可出金','opt.flags.10':'僅可入金','opt.flags.01':'僅可出金','opt.flags.00':'皆停用',
+    'f.maxW':'單筆出金上限 max_withdraw（base，0=不限）','f.maxWD':'每日出金上限 max_withdraw_daily（base，0=不限）','coin.list.h3':'幣種列表',
+    'adj.h2':'手動沖正 / 調整','adj.help':'用於「鏈上推導不出正確值」的錯誤（入錯帳號、重複入帳、phantom）。鏈上是對的、只是記錯（金額/手續費）請改用「鏈上操作 → 重掃並勾選 reconcile」。所有動作都會寫入 ledger_entries 稽核，餘額不會被扣成負數。',
+    'adj.void.h3':'作廢入金（自動沖回已入帳金額）','f.depositId':'deposit id','ph.eg1':'例如 1','f.operator':'操作者','ph.operator':'ops 姓名/帳號','f.reason':'緣由','ph.voidReason':'為何作廢','btn.void':'作廢入金',
+    'adj.bal.h3':'調整餘額（有號 delta，最小單位 base）','f.deltaBase':'delta（base，負數為扣款）','ph.reason':'原因','btn.applyAdj':'套用調整',
+    'raw.h3':'原始回應','raw.placeholder':'// 操作回應會顯示在這裡',
+    'col.id':'ID','col.name':'名稱','col.apiKey':'API Key','col.mode':'模式','col.status':'狀態','col.createdAt':'建立時間',
+    'col.event':'事件','col.ref':'關聯','col.success':'成功','col.http':'HTTP','col.attempts':'嘗試','col.error':'錯誤','col.time':'時間',
+    'col.chain':'鏈','col.address':'地址','col.type':'類型','col.action':'動作','col.coin':'幣種','col.amount':'數量',
+    'col.available':'可用','col.locked':'鎖定','col.availableBase':'可用(base)','col.reason':'原因','col.deltaAmount':'Δ金額',
+    'col.deltaLocked':'Δ鎖定','col.amountAfter':'金額後','col.tx':'tx','col.block':'區塊','col.confirmations':'確認','col.to':'to',
+    'col.clientId':'client_id','col.fee':'手續費','col.from':'from','col.toHot':'to(hot)','col.gasFundTx':'gas-fund tx','col.sweepTx':'sweep tx',
+    'col.symbol':'Symbol','col.contract':'合約','col.decimals':'decimals','col.canDeposit':'入金','col.canWithdraw':'出金',
+    'col.minConc':'歸集門檻','col.maxW':'單筆上限','col.maxWD':'每日上限',
+    'bal.addrLabel':'地址：','head.out':'{chain} 鏈頭高度：{h}','onchain.out':'{coin} 鏈上餘額：{v}（base {b}）',
+    'table.empty':'（無資料）','msg.selectAccount':'請先選擇帳號','stuck.empty':'（無卡單）',
+    'btn.viewBalance':'查餘額','btn.bump':'加速','btn.copy':'複製',
+    'sec.created':'帳號 #{id} 已建立。','sec.apiKey':'api_key：','sec.apiSecret':'api_secret（僅顯示一次）：',
+    'toast.copied':'已複製','toast.needName':'請輸入名稱','toast.selectAccount':'請先選擇帳號',
+    'toast.createOrSelectAccount':'請先建立/選擇帳號','toast.cbUpdated':'已更新 callback URL','toast.addrGenerated':'地址已產生',
+    'toast.needAddress':'請輸入地址','toast.needAddressFirst':'請先填地址','toast.wdStatus':'提幣狀態：{s}',
+    'toast.needBlock':'請輸入區塊高度','toast.rescannedBlock':'已重掃區塊 {n}{r}','toast.reconcileSuffix':'（對帳）',
+    'toast.needTx':'請輸入 tx_hash','toast.rescannedTx':'已重掃交易{r}','toast.ingested':'已回報入金',
+    'confirm.bump':'確定以同 nonce、+25% gas 重送提幣 #{id}？','toast.bumped':'已加速，新 tx：{tx}',
+    'toast.needCoin':'請輸入幣種','toast.concStarted':'已發起 {n} 筆歸集','toast.advanced':'已推進',
+    'toast.needSymbol':'請輸入 Symbol','toast.coinSaved':'已儲存幣種 {s}','toast.needDepositId':'請輸入 deposit id','toast.needOperator':'請輸入操作者',
+    'confirm.void':'確定作廢 deposit #{id}？將自動沖回其已入帳金額（寫入稽核）。','toast.voided':'已作廢 deposit #{id}',
+    'toast.needDelta':'請輸入 delta','confirm.adjust':'確定對 {addr} 調整 {delta}（base）？此操作會寫入稽核。','toast.adjusted':'已套用調整',
+    'status.confirmed':'已確認','status.success':'成功','status.detected':'偵測到','status.pending':'待處理','status.sent':'已送出',
+    'status.signed':'已簽','status.gas_funding':'撥 gas 中','status.gas_funded':'已撥 gas','status.sweeping':'歸集中',
+    'status.failed':'失敗','status.reject':'拒絕','status.voided':'已作廢','status.active':'啟用',
+  },
+};
+let LANG = 'en';
+function t(key, vars){
+  let s = (I18N[LANG] && I18N[LANG][key]) || I18N.en[key] || key;
+  if(vars) for(const k in vars) s = s.split('{'+k+'}').join(vars[k]);
+  return s;
+}
+function applyI18n(){
+  document.documentElement.lang = LANG;
+  document.title = t('app.title');
+  document.querySelectorAll('[data-i18n]').forEach(el=>{ el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el=>{ el.placeholder = t(el.dataset.i18nPh); });
+}
+function setLang(l){
+  LANG = l; localStorage.setItem('cw_lang', l);
+  document.getElementById('lang').value = l;
+  applyI18n();
+  // re-render dynamic content of the current tab + the account selector list.
+  loadAccounts();
+  const active=document.querySelector('#nav a.active');
+  if(active && TAB_LOADERS[active.dataset.tab]) TAB_LOADERS[active.dataset.tab]();
+}
+
+const base = location.origin;
+document.getElementById('base').textContent = base;
+let CHAINS = [];
+const EXPLORER = {};   // chain -> explorer base URL
+
+// Explorer links (fall back to plain mono text when a chain has no explorer set).
+function explorerBase(chain){ return EXPLORER[chain]||''; }
+function linkAddr(chain, addr){
+  if(!addr) return '-'; const b=explorerBase(chain);
+  if(!b) return '<span class="mono">'+esc(addr)+'</span>';
+  return '<a class="ext mono" href="'+b+'/address/'+esc(addr)+'" target="_blank" rel="noopener">'+esc(addr)+' ↗</a>';
+}
+function linkAddrShort(chain, addr){
+  if(!addr) return '-'; const b=explorerBase(chain);
+  if(!b) return '<span class="mono">'+short(addr)+'</span>';
+  return '<a class="ext mono" href="'+b+'/address/'+esc(addr)+'" target="_blank" rel="noopener">'+short(addr)+' ↗</a>';
+}
+function linkTx(chain, hash){
+  if(!hash) return '-'; const b=explorerBase(chain);
+  if(!b) return '<span class="mono">'+short(hash)+'</span>';
+  return '<a class="ext mono" href="'+b+'/tx/'+esc(hash)+'" target="_blank" rel="noopener">'+short(hash)+' ↗</a>';
+}
+
+// ---- helpers ----
+async function api(method, path, body){
+  const opt = {method, headers:{}};
+  if(body){ opt.headers['content-type']='application/json'; opt.body=JSON.stringify(body); }
+  const r = await fetch(base+path, opt);
+  const text = await r.text();
+  let data; try{ data=JSON.parse(text); }catch(e){ data=text; }
+  document.getElementById('raw').textContent = method+' '+path+'\n'+JSON.stringify(data,null,2);
+  if(!r.ok){ toast((data&&data.error)||('HTTP '+r.status), true); throw new Error(data&&data.error||r.status); }
+  return data;
+}
+function toast(msg, isErr){
+  const t=document.getElementById('toast'); t.textContent=msg; t.className=isErr?'err':'ok';
+  t.style.display='block'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display='none',3500);
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function short(s){ s=String(s||''); return s.length>16? s.slice(0,8)+'…'+s.slice(-6):s; }
+function copy(s){ navigator.clipboard.writeText(s); toast(t('toast.copied')); }
+function statusLabel(s){ const k='status.'+s; const v=t(k); return v===k? s : v; }
+function statusTag(s){
+  const ok=['confirmed','success'], warn=['detected','pending','sent','signed','gas_funding','gas_funded','sweeping'], err=['failed','reject','voided'];
+  let cls=''; if(ok.includes(s))cls='ok'; else if(warn.includes(s))cls='warn'; else if(err.includes(s))cls='err';
+  return '<span class="tag '+cls+'">'+esc(statusLabel(s))+'</span>';
+}
+function curAccount(){ return document.getElementById('globalAccount').value; }
+function table(rows, cols){
+  if(!rows||!rows.length) return '<p class="muted">'+t('table.empty')+'</p>';
+  let h='<table><thead><tr>'+cols.map(c=>'<th>'+c.h+'</th>').join('')+'</tr></thead><tbody>';
+  for(const r of rows){ h+='<tr>'+cols.map(c=>'<td'+(c.mono?' class="mono"':'')+'>'+(c.f?c.f(r):esc(r[c.k]))+'</td>').join('')+'</tr>'; }
+  return h+'</tbody></table>';
+}
+
+// ---- nav ----
+const TAB_LOADERS = {wallets:()=>loadAddresses(), deposits:()=>loadDeposits(), withdrawals:()=>loadWithdrawals(), concentration:()=>loadConcentrations(), coins:()=>loadCoins()};
+function activateTab(tab){
+  const link=document.querySelector('#nav a[data-tab='+tab+']'); if(!link) return;
+  document.querySelectorAll('#nav a').forEach(x=>x.classList.toggle('active', x===link));
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
+  document.getElementById('tab-'+tab).classList.add('active');
+  if(location.hash!=='#'+tab) location.hash=tab;
+  if(TAB_LOADERS[tab]) TAB_LOADERS[tab]();
+}
+document.querySelectorAll('#nav a').forEach(a=>a.onclick=()=>activateTab(a.dataset.tab));
+
+// ---- accounts ----
+async function loadAccounts(){
+  const d = await api('GET','/internal/v1/admin/accounts');
+  const sel=document.getElementById('globalAccount'); const prev=sel.value;
+  sel.innerHTML = d.accounts.map(a=>'<option value="'+a.id+'">#'+a.id+' '+esc(a.name)+'</option>').join('');
+  if(prev) sel.value=prev;
+  document.getElementById('accountsTable').innerHTML = table(d.accounts,[
+    {h:t('col.id'),k:'id'},{h:t('col.name'),k:'name'},{h:t('col.apiKey'),mono:true,f:r=>'<span class="copy" onclick="copy(\''+r.api_key+'\')">'+esc(r.api_key)+'</span>'},
+    {h:t('col.mode'),f:r=>'<span class="tag '+(r.mode==='test'?'warn':'ok')+'">'+esc(r.mode)+'</span>'},
+    {h:t('col.status'),f:r=>statusTag(r.status)},{h:t('col.createdAt'),f:r=>esc(String(r.created_at).replace('T',' ').slice(0,19))},
+  ]);
+}
+async function createAccount(){
+  const name=document.getElementById('accName').value.trim(); if(!name){toast(t('toast.needName'),true);return;}
+  const mode=document.getElementById('accMode').value;
+  const callback_url=document.getElementById('accCallback').value.trim();
+  const d = await api('POST','/internal/v1/accounts',{name,mode,callback_url});
+  document.getElementById('newSecret').innerHTML =
+    '<div class="secret">'+t('sec.created',{id:d.account_id})+'<br>'+t('sec.apiKey')+'<span class="mono">'+esc(d.api_key)+'</span>'+
+    '<br>'+t('sec.apiSecret')+'<span class="mono">'+esc(d.api_secret)+'</span> '+
+    '<span class="copy" onclick="copy(\''+d.api_secret+'\')">'+t('btn.copy')+'</span></div>';
+  document.getElementById('accName').value='';
+  await loadAccounts();
+}
+async function setCallback(){
+  const account_id=Number(curAccount()); if(!account_id){toast(t('toast.selectAccount'),true);return;}
+  await api('POST','/internal/v1/admin/accounts/callback',{account_id, callback_url:document.getElementById('cbURL').value.trim()});
+  toast(t('toast.cbUpdated'));
+}
+async function loadWebhooks(){
+  const id=curAccount(); if(!id){toast(t('toast.selectAccount'),true);return;}
+  const d=await api('GET','/internal/v1/admin/webhooks?account_id='+id);
+  document.getElementById('webhooksTable').innerHTML=table(d.webhooks,[
+    {h:t('col.id'),k:'id'},{h:t('col.event'),k:'event_type'},{h:t('col.ref'),f:r=>esc(r.ref_type)+'#'+r.ref_id},
+    {h:t('col.success'),f:r=>r.success?'<span class="tag ok">✓</span>':'<span class="tag err">✗</span>'},
+    {h:t('col.http'),k:'status_code'},{h:t('col.attempts'),k:'attempts'},{h:t('col.error'),f:r=>esc(r.error||'')},
+    {h:t('col.time'),f:r=>esc(String(r.created_at).replace('T',' ').slice(0,19))},
+  ]);
+}
+
+// ---- wallets ----
+async function createAddress(){
+  const account_id=Number(curAccount()); if(!account_id){toast(t('toast.createOrSelectAccount'),true);return;}
+  await api('POST','/internal/v1/admin/addresses',{account_id, chain:document.getElementById('walletChain').value, type:document.getElementById('walletType').value});
+  toast(t('toast.addrGenerated')); loadAddresses();
+}
+async function loadAddresses(){
+  const id=curAccount(); if(!id){document.getElementById('addressesTable').innerHTML='<p class="muted">'+t('msg.selectAccount')+'</p>';return;}
+  const d = await api('GET','/internal/v1/admin/addresses?account_id='+id);
+  document.getElementById('addressesTable').innerHTML = table(d.addresses,[
+    {h:t('col.id'),k:'id'},{h:t('col.chain'),k:'chain'},
+    {h:t('col.address'),f:r=>linkAddr(r.chain, r.address)},
+    {h:t('col.type'),f:r=>'<span class="tag">'+esc(r.type)+'</span>'},
+    {h:t('col.action'),f:r=>'<button class="ghost" style="margin:0;padding:4px 8px" onclick="quickBalance(\''+r.address+'\')">'+t('btn.viewBalance')+'</button>'},
+  ]);
+}
+function quickBalance(addr){
+  document.querySelector('#nav a[data-tab=balances]').click();
+  document.getElementById('balAddr').value=addr; loadBalances();
+}
+
+// ---- balances ----
+async function loadBalances(){
+  const addr=document.getElementById('balAddr').value.trim(); if(!addr){toast(t('toast.needAddress'),true);return;}
+  const d = await api('GET','/internal/v1/admin/balances?address='+encodeURIComponent(addr));
+  const chain = (d.balances[0] && d.balances[0].chain) || CHAINS[0] || '';
+  const head = '<p>'+t('bal.addrLabel')+linkAddr(chain, d.address)+'</p>';
+  document.getElementById('balancesTable').innerHTML = head + table(d.balances,[
+    {h:t('col.coin'),k:'coin'},{h:t('col.chain'),k:'chain'},{h:t('col.available'),k:'amount'},{h:t('col.locked'),k:'locked'},
+    {h:t('col.availableBase'),mono:true,k:'amount_base'},
+  ]);
+  loadLedger(addr);
+}
+async function onchainBalance(){
+  const addr=document.getElementById('balAddr').value.trim(); if(!addr){toast(t('toast.needAddressFirst'),true);return;}
+  const coin=document.getElementById('obCoin').value.trim()||'ETH';
+  const d=await api('GET','/internal/v1/admin/onchain-balance?chain='+document.getElementById('obChain').value+'&address='+encodeURIComponent(addr)+'&coin='+encodeURIComponent(coin));
+  document.getElementById('onchainOut').textContent=t('onchain.out',{coin:coin,v:d.onchain,b:d.onchain_base});
+}
+async function loadLedger(addr){
+  const d = await api('GET','/internal/v1/admin/ledger?address='+encodeURIComponent(addr));
+  document.getElementById('ledgerTable').innerHTML = table(d.entries,[
+    {h:t('col.id'),k:'id'},{h:t('col.coin'),k:'coin'},{h:t('col.reason'),f:r=>'<span class="tag">'+esc(r.reason)+'</span>'},
+    {h:t('col.deltaAmount'),mono:true,k:'delta_amount'},{h:t('col.deltaLocked'),mono:true,k:'delta_locked'},
+    {h:t('col.amountAfter'),mono:true,k:'amount_after'},{h:t('col.ref'),f:r=>esc(r.ref_type)+(r.ref_id?('#'+r.ref_id):'')},
+    {h:t('col.tx'),mono:true,f:r=>r.tx_hash?short(r.tx_hash):'-'},
+    {h:t('col.time'),f:r=>esc(String(r.created_at).replace('T',' ').slice(0,19))},
+  ]);
+}
+
+// ---- deposits ----
+async function loadDeposits(){
+  const id=curAccount(); if(!id){toast(t('toast.selectAccount'),true);return;}
+  let q='/internal/v1/admin/deposits?account_id='+id;
+  const coin=document.getElementById('depCoin').value.trim(); if(coin)q+='&coin='+encodeURIComponent(coin);
+  const st=document.getElementById('depStatus').value; if(st)q+='&status='+st;
+  const ad=document.getElementById('depAddr').value.trim(); if(ad)q+='&address='+encodeURIComponent(ad);
+  const d = await api('GET',q);
+  document.getElementById('depositsTable').innerHTML = table(d.deposits,[
+    {h:t('col.id'),k:'id'},{h:t('col.coin'),k:'coin'},{h:t('col.amount'),k:'amount'},
+    {h:t('col.tx'),f:r=>linkTx(r.chain, r.tx_hash)},
+    {h:t('col.block'),k:'block_number'},{h:t('col.confirmations'),k:'confirmations'},{h:t('col.status'),f:r=>statusTag(r.status)},
+    {h:t('col.to'),f:r=>linkAddrShort(r.chain, r.to)},
+  ]);
+}
+
+// ---- withdrawals ----
+async function createWithdrawal(){
+  const account_id=Number(curAccount()); if(!account_id){toast(t('toast.selectAccount'),true);return;}
+  const body={account_id,
+    client_withdraw_id:document.getElementById('wdId').value.trim(),
+    chain:document.getElementById('wdChain').value, coin:document.getElementById('wdCoin').value.trim(),
+    from:document.getElementById('wdFrom').value.trim(), to:document.getElementById('wdTo').value.trim(),
+    amount:document.getElementById('wdAmount').value.trim()};
+  const d = await api('POST','/internal/v1/admin/withdrawals',body);
+  toast(t('toast.wdStatus',{s:d.status})); loadWithdrawals();
+}
+async function loadWithdrawals(){
+  const id=curAccount(); if(!id){document.getElementById('withdrawalsTable').innerHTML='<p class="muted">'+t('msg.selectAccount')+'</p>';return;}
+  const d = await api('GET','/internal/v1/admin/withdrawals?account_id='+id);
+  document.getElementById('withdrawalsTable').innerHTML = table(d.withdrawals,[
+    {h:t('col.id'),k:'id'},{h:t('col.clientId'),k:'client_withdraw_id'},{h:t('col.coin'),k:'coin'},{h:t('col.amount'),k:'amount'},
+    {h:t('col.fee'),f:r=>r.fee_paid!=null?esc(r.fee_paid):'-'},
+    {h:t('col.status'),f:r=>statusTag(r.status)},
+    {h:t('col.block'),f:r=>r.block_number||'-'},{h:t('col.confirmations'),f:r=>r.confirmations!=null?r.confirmations:'-'},
+    {h:t('col.tx'),f:r=>linkTx(r.chain, r.tx_hash)},
+    {h:t('col.to'),f:r=>linkAddrShort(r.chain, r.to)},{h:t('col.error'),f:r=>esc(r.error_reason||'')},
+  ]);
+}
+
+// ---- chain ops ----
+async function getHead(){
+  const d = await api('GET','/internal/v1/head?chain='+document.getElementById('opChain').value);
+  document.getElementById('headOut').textContent = t('head.out',{chain:d.chain,h:d.head});
+}
+async function rescanBlock(){
+  const n=Number(document.getElementById('rbNumber').value); if(!n){toast(t('toast.needBlock'),true);return;}
+  const reconcile=document.getElementById('rbReconcile').checked;
+  await api('POST','/internal/v1/rescan/block',{chain:document.getElementById('opChain').value, number:n, reconcile});
+  toast(t('toast.rescannedBlock',{n:n,r:reconcile?t('toast.reconcileSuffix'):''}));
+}
+async function rescanTx(){
+  const h=document.getElementById('rtHash').value.trim(); if(!h){toast(t('toast.needTx'),true);return;}
+  const reconcile=document.getElementById('rtReconcile').checked;
+  await api('POST','/internal/v1/rescan/tx',{chain:document.getElementById('opChain').value, tx_hash:h, reconcile});
+  toast(t('toast.rescannedTx',{r:reconcile?t('toast.reconcileSuffix'):''}));
+}
+async function ingestDeposit(){
+  const body={chain:document.getElementById('opChain').value, coin:document.getElementById('igCoin').value.trim(),
+    block_number:Number(document.getElementById('igBlock').value), tx_hash:document.getElementById('rtHash').value.trim()||'0x'+'0'.repeat(64),
+    log_index:Number(document.getElementById('igLog').value||0), from:document.getElementById('igFrom').value.trim(),
+    to:document.getElementById('igTo').value.trim(), amount_base:document.getElementById('igAmt').value.trim(),
+    confirmations:Number(document.getElementById('igConf').value||0)};
+  await api('POST','/internal/v1/ingest/deposit',body);
+  toast(t('toast.ingested'));
+}
+
+// ---- stuck / RBF ----
+async function loadStuck(){
+  const d=await api('GET','/internal/v1/admin/withdrawals/stuck?chain='+document.getElementById('stuckChain').value);
+  const rows=d.stuck||[];
+  document.getElementById('stuckTable').innerHTML = (rows.length?'':'<p class="muted">'+t('stuck.empty')+'</p>')+table(rows,[
+    {h:t('col.id'),k:'id'},{h:t('col.coin'),k:'coin'},{h:t('col.amount'),k:'amount'},
+    {h:t('col.tx'),f:r=>linkTx(r.chain,r.tx_hash)},
+    {h:t('col.action'),f:r=>'<button style="margin:0;padding:4px 8px" onclick="bumpWithdrawal('+r.id+')">'+t('btn.bump')+'</button>'},
+  ]);
+}
+async function bumpWithdrawal(id){
+  const account_id=Number(curAccount()); if(!account_id){toast(t('toast.selectAccount'),true);return;}
+  if(!confirm(t('confirm.bump',{id:id}))) return;
+  const d=await api('POST','/internal/v1/admin/withdrawals/bump',{account_id, withdrawal_id:id});
+  toast(t('toast.bumped',{tx:short(d.tx_hash)})); loadStuck();
+}
+
+// ---- concentration ----
+async function concentrate(){
+  const account_id=Number(curAccount()); if(!account_id){toast(t('toast.selectAccount'),true);return;}
+  const coin=document.getElementById('concCoin').value.trim(); if(!coin){toast(t('toast.needCoin'),true);return;}
+  const addr=document.getElementById('concAddr').value.trim();
+  const d=await api('POST','/internal/v1/admin/concentration',{account_id, chain:document.getElementById('concChain').value, coin, address:addr});
+  toast(t('toast.concStarted',{n:d.started})); loadConcentrations();
+}
+async function concentrateAdvance(){
+  await api('POST','/internal/v1/admin/concentration/advance',{chain:document.getElementById('concChain').value});
+  toast(t('toast.advanced')); loadConcentrations();
+}
+async function loadConcentrations(){
+  const id=curAccount(); if(!id){document.getElementById('concentrationTable').innerHTML='<p class="muted">'+t('msg.selectAccount')+'</p>';return;}
+  const d=await api('GET','/internal/v1/admin/concentrations?account_id='+id);
+  document.getElementById('concentrationTable').innerHTML=table(d.concentrations,[
+    {h:t('col.id'),k:'id'},{h:t('col.coin'),k:'coin'},{h:t('col.status'),f:r=>statusTag(r.status)},
+    {h:t('col.amount')+'(base)',mono:true,k:'amount_base'},
+    {h:t('col.from'),f:r=>linkAddrShort(r.chain,r.from)},{h:t('col.toHot'),f:r=>linkAddrShort(r.chain,r.to)},
+    {h:t('col.gasFundTx'),f:r=>linkTx(r.chain,r.gas_fund_tx)},{h:t('col.sweepTx'),f:r=>linkTx(r.chain,r.sweep_tx)},
+    {h:t('col.error'),f:r=>esc(r.error_reason||'')},
+  ]);
+}
+
+// ---- coins ----
+async function loadCoins(){
+  const d=await api('GET','/internal/v1/admin/coins');
+  document.getElementById('coinsTable').innerHTML=table(d.coins,[
+    {h:t('col.chain'),k:'chain'},{h:t('col.symbol'),k:'symbol'},
+    {h:t('col.contract'),f:r=>r.native?'<span class="tag">native</span>':linkAddrShort(r.chain,r.contract_address)},
+    {h:t('col.decimals'),k:'decimals'},{h:t('col.canDeposit'),f:r=>r.can_deposit?'✓':'✗'},{h:t('col.canWithdraw'),f:r=>r.can_withdraw?'✓':'✗'},
+    {h:t('col.minConc'),mono:true,k:'min_concentration'},{h:t('col.maxW'),mono:true,k:'max_withdraw'},{h:t('col.maxWD'),mono:true,k:'max_withdraw_daily'},
+  ]);
+}
+async function upsertCoin(){
+  const flags=document.getElementById('coinFlags').value;
+  const body={chain:document.getElementById('coinChain').value, symbol:document.getElementById('coinSymbol').value.trim(),
+    contract_address:document.getElementById('coinContract').value.trim(),
+    decimals:Number(document.getElementById('coinDecimals').value||0),
+    min_concentration:document.getElementById('coinMin').value.trim()||'0',
+    max_withdraw:document.getElementById('coinMaxW').value.trim()||'0',
+    max_withdraw_daily:document.getElementById('coinMaxWD').value.trim()||'0',
+    can_deposit:flags[0]==='1', can_withdraw:flags[1]==='1'};
+  if(!body.symbol){toast(t('toast.needSymbol'),true);return;}
+  await api('POST','/internal/v1/admin/coins',body);
+  toast(t('toast.coinSaved',{s:body.symbol})); loadCoins();
+}
+
+// ---- corrections ----
+async function voidDeposit(){
+  const id=Number(document.getElementById('vdId').value); if(!id){toast(t('toast.needDepositId'),true);return;}
+  const operator=document.getElementById('vdOp').value.trim(); if(!operator){toast(t('toast.needOperator'),true);return;}
+  if(!confirm(t('confirm.void',{id:id}))) return;
+  await api('POST','/internal/v1/admin/adjust',{void_deposit_id:id, operator, note:document.getElementById('vdNote').value.trim()});
+  toast(t('toast.voided',{id:id}));
+}
+async function adjustBalance(){
+  const operator=document.getElementById('adOp').value.trim(); if(!operator){toast(t('toast.needOperator'),true);return;}
+  const delta=document.getElementById('adDelta').value.trim(); if(!delta){toast(t('toast.needDelta'),true);return;}
+  const addr=document.getElementById('adAddr').value.trim();
+  if(!confirm(t('confirm.adjust',{addr:addr,delta:delta}))) return;
+  await api('POST','/internal/v1/admin/adjust',{address:addr, chain:document.getElementById('adChain').value, coin:document.getElementById('adCoin').value.trim(), delta_amount:delta, operator, note:document.getElementById('adNote').value.trim()});
+  toast(t('toast.adjusted'));
+}
+
+// ---- init ----
+async function init(){
+  LANG = localStorage.getItem('cw_lang') || (navigator.language && navigator.language.toLowerCase().startsWith('zh') ? 'zh-Hant' : 'en');
+  document.getElementById('lang').value = LANG;
+  applyI18n();
+  try{
+    const d = await api('GET','/internal/v1/chains');
+    const list = d.chains||[];
+    CHAINS = list.map(c=>c.name);
+    list.forEach(c=>{ EXPLORER[c.name]=c.explorer||''; });
+    const opts = CHAINS.map(c=>'<option>'+esc(c)+'</option>').join('');
+    ['walletChain','wdChain','opChain','adChain','concChain','coinChain','obChain','stuckChain'].forEach(id=>document.getElementById(id).innerHTML=opts);
+    await loadAccounts();
+    const tab=(location.hash||'').slice(1); if(tab) activateTab(tab);
+  }catch(e){ /* surfaced via toast */ }
+}
+function onAccountChange(){
+  const active=document.querySelector('#nav a.active').dataset.tab;
+  if(active==='wallets')loadAddresses(); else if(active==='deposits')loadDeposits(); else if(active==='withdrawals')loadWithdrawals();
+}
+init();
+</script>
+</body>
+</html>
