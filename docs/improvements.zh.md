@@ -47,9 +47,12 @@
 
 ## 多鏈
 
-- **僅 EVM。** 只附 EVM adapter。*接縫*：`port.Chain`——加 BTC/Tron/Solana 等 adapter；
+- **已附 EVM + Solana。** *接縫*：`port.Chain`——再加 BTC/Tron 等 adapter；
   `DepositIngestor` 的 HTTP 邊界也讓異語言掃鏈程式不必寫 Go adapter 就能回報入金。
 - **各鏈調校。** 確認門檻與 reorg 深度只是簡單 config；有些鏈需要 finality gadget 或不同模型（UTXO、帳戶抽象）。
+- **Solana ATA rent 帳本微差。** SPL 歸集/提幣若需替收款方建立 ATA，~0.002 SOL rent 由 fee payer 付，但不在 `meta.fee` 內、故未入帳——每組新的 (owner, mint) ATA 有一次性微差。可改讀 fee payer 的鏈上 SOL delta，或預先建好 hot/sweep 的 ATA。
+- **Solana SPL 付款方歸屬為 best-effort。** 入金 `from` 取自餘額減少的 token account；多跳或 CPI 轉帳可能無法精確判斷付款方（只影響資訊性的 `from`，不影響入帳）。
+- **Solana reorg 路徑為死碼。** 因掃 `finalized`，parent-hash reorg／`reverseDroppedDeposits` 機制不會觸發；為 EVM 保留，未來可依鏈類型關閉。
 
 ## 較小的整理
 

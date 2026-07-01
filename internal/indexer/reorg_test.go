@@ -37,7 +37,7 @@ func (c *reorgChain) BuildTransfer(context.Context, port.TransferRequest) (port.
 func (c *reorgChain) EstimateTransferFee(context.Context, port.TransferRequest) (*big.Int, error) {
 	return big.NewInt(0), nil
 }
-func (c *reorgChain) Broadcast(context.Context, port.UnsignedTx, []byte) (string, error) {
+func (c *reorgChain) Broadcast(context.Context, port.UnsignedTx, map[string][]byte) (string, error) {
 	return "", nil
 }
 func (c *reorgChain) ScanBlock(context.Context, uint64, []string) ([]port.Transfer, error) {

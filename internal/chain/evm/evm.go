@@ -142,11 +142,15 @@ func (c *Chain) txParams(ctx context.Context, req port.TransferRequest) (txParam
 	return p, nil
 }
 
-// Broadcast attaches sig and submits the tx.
-func (c *Chain) Broadcast(ctx context.Context, utx port.UnsignedTx, sig []byte) (string, error) {
+// Broadcast attaches the sender signature and submits the tx.
+func (c *Chain) Broadcast(ctx context.Context, utx port.UnsignedTx, sigs map[string][]byte) (string, error) {
 	ev, ok := utx.(*unsignedTx)
 	if !ok {
 		return "", fmt.Errorf("unexpected UnsignedTx type %T", utx)
+	}
+	sig, ok := sigs[ev.from]
+	if !ok {
+		return "", fmt.Errorf("missing signature for sender %s", ev.from)
 	}
 	signed, err := ev.tx.WithSignature(c.signer, sig)
 	if err != nil {

@@ -234,6 +234,7 @@
       <div class="card">
         <h3 data-i18n="ch.rb.h3">Rescan a block</h3>
         <div class="inline">
+          <div><label data-i18n="f.chain">Chain</label><select id="rbChain"></select></div>
           <div><label data-i18n="f.blockNum">Block number</label><input id="rbNumber" placeholder="11149212"></div>
           <button onclick="rescanBlock()" data-i18n="btn.rescanBlock">Rescan block</button>
         </div>
@@ -242,7 +243,8 @@
       <div class="card">
         <h3 data-i18n="ch.rt.h3">Rescan a tx (deposit / withdrawal confirm)</h3>
         <div class="inline">
-          <div><label>tx_hash</label><input id="rtHash" placeholder="0x..."></div>
+          <div><label data-i18n="f.chain">Chain</label><select id="rtChain"></select></div>
+          <div><label>tx_hash</label><input id="rtHash" placeholder="EVM 0x… / Solana base58 signature"></div>
           <button onclick="rescanTx()" data-i18n="btn.rescanTx">Rescan tx</button>
         </div>
         <label style="margin-top:10px"><input type="checkbox" id="rtReconcile" style="width:auto"> <span data-i18n="ch.reconcile.tx">Reconcile (incl. back-charging fees)</span></label>
@@ -251,6 +253,7 @@
         <h3 data-i18n="ch.ingest.h3">External scanner report · deposit</h3>
         <p class="muted" data-i18n="ch.ingest.help">Other-language scanners use this endpoint; the form is for manual testing.</p>
         <div class="row">
+          <div><label data-i18n="f.chain">Chain</label><select id="igChain"></select></div>
           <div><label data-i18n="f.coin">Coin</label><input id="igCoin" placeholder="ETH"></div>
           <div><label data-i18n="f.block">Block</label><input id="igBlock" placeholder="11149212"></div>
           <div><label>log_index</label><input id="igLog" placeholder="0"></div>
@@ -500,20 +503,37 @@ const EXPLORER = {};   // chain -> explorer base URL
 
 // Explorer links (fall back to plain mono text when a chain has no explorer set).
 function explorerBase(chain){ return EXPLORER[chain]||''; }
+// exUrl inserts path+val before any query string in base, so a Solana explorer
+// base like "https://explorer.solana.com?cluster=devnet" yields
+// ".../tx/<sig>?cluster=devnet".
+function exUrl(base, path, val){
+  const q = base.indexOf('?');
+  if(q>=0){ return base.slice(0,q)+path+esc(val)+base.slice(q); }
+  return base+path+esc(val);
+}
+// Solscan uses /account/ for addresses; Etherscan / Solana Explorer use /address/.
+function addrPath(base){ return base.indexOf('solscan.io')>=0 ? '/account/' : '/address/'; }
 function linkAddr(chain, addr){
   if(!addr) return '-'; const b=explorerBase(chain);
   if(!b) return '<span class="mono">'+esc(addr)+'</span>';
-  return '<a class="ext mono" href="'+b+'/address/'+esc(addr)+'" target="_blank" rel="noopener">'+esc(addr)+' ↗</a>';
+  return '<a class="ext mono" href="'+exUrl(b,addrPath(b),addr)+'" target="_blank" rel="noopener">'+esc(addr)+' ↗</a>';
 }
 function linkAddrShort(chain, addr){
   if(!addr) return '-'; const b=explorerBase(chain);
   if(!b) return '<span class="mono">'+short(addr)+'</span>';
-  return '<a class="ext mono" href="'+b+'/address/'+esc(addr)+'" target="_blank" rel="noopener">'+short(addr)+' ↗</a>';
+  return '<a class="ext mono" href="'+exUrl(b,addrPath(b),addr)+'" target="_blank" rel="noopener">'+short(addr)+' ↗</a>';
 }
 function linkTx(chain, hash){
   if(!hash) return '-'; const b=explorerBase(chain);
   if(!b) return '<span class="mono">'+short(hash)+'</span>';
-  return '<a class="ext mono" href="'+b+'/tx/'+esc(hash)+'" target="_blank" rel="noopener">'+short(hash)+' ↗</a>';
+  return '<a class="ext mono" href="'+exUrl(b,'/tx/',hash)+'" target="_blank" rel="noopener">'+short(hash)+' ↗</a>';
+}
+// Token/mint pages: Solscan + Etherscan use /token/, Solana Explorer uses /address/.
+function tokenPath(base){ return base.indexOf('explorer.solana.com')>=0 ? '/address/' : '/token/'; }
+function linkToken(chain, addr){
+  if(!addr) return '-'; const b=explorerBase(chain);
+  if(!b) return '<span class="mono">'+short(addr)+'</span>';
+  return '<a class="ext mono" href="'+exUrl(b,tokenPath(b),addr)+'" target="_blank" rel="noopener">'+short(addr)+' ↗</a>';
 }
 
 // ---- helpers ----
@@ -534,6 +554,12 @@ function toast(msg, isErr){
 function esc(s){ return String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function short(s){ s=String(s||''); return s.length>16? s.slice(0,8)+'…'+s.slice(-6):s; }
 function copy(s){ navigator.clipboard.writeText(s); toast(t('toast.copied')); }
+// copyIcon renders a small clickable clipboard icon that copies text (inherits
+// the .copy accent colour). Use after an address/value to offer one-click copy.
+function copyIcon(text){
+  return '<span class="copy" title="'+t('btn.copy')+'" aria-label="'+t('btn.copy')+'" onclick="copy(\''+text+'\')" style="margin-left:6px;display:inline-flex;vertical-align:middle">'
+    +'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span>';
+}
 function statusLabel(s){ const k='status.'+s; const v=t(k); return v===k? s : v; }
 function statusTag(s){
   const ok=['confirmed','success'], warn=['detected','pending','sent','signed','gas_funding','gas_funded','sweeping'], err=['failed','reject','voided'];
@@ -611,7 +637,7 @@ async function loadAddresses(){
   const d = await api('GET','/internal/v1/admin/addresses?account_id='+id);
   document.getElementById('addressesTable').innerHTML = table(d.addresses,[
     {h:t('col.id'),k:'id'},{h:t('col.chain'),k:'chain'},
-    {h:t('col.address'),f:r=>linkAddr(r.chain, r.address)},
+    {h:t('col.address'),f:r=>linkAddr(r.chain, r.address)+copyIcon(r.address)},
     {h:t('col.type'),f:r=>'<span class="tag">'+esc(r.type)+'</span>'},
     {h:t('col.action'),f:r=>'<button class="ghost" style="margin:0;padding:4px 8px" onclick="quickBalance(\''+r.address+'\')">'+t('btn.viewBalance')+'</button>'},
   ]);
@@ -698,17 +724,17 @@ async function getHead(){
 async function rescanBlock(){
   const n=Number(document.getElementById('rbNumber').value); if(!n){toast(t('toast.needBlock'),true);return;}
   const reconcile=document.getElementById('rbReconcile').checked;
-  await api('POST','/internal/v1/rescan/block',{chain:document.getElementById('opChain').value, number:n, reconcile});
+  await api('POST','/internal/v1/rescan/block',{chain:document.getElementById('rbChain').value, number:n, reconcile});
   toast(t('toast.rescannedBlock',{n:n,r:reconcile?t('toast.reconcileSuffix'):''}));
 }
 async function rescanTx(){
   const h=document.getElementById('rtHash').value.trim(); if(!h){toast(t('toast.needTx'),true);return;}
   const reconcile=document.getElementById('rtReconcile').checked;
-  await api('POST','/internal/v1/rescan/tx',{chain:document.getElementById('opChain').value, tx_hash:h, reconcile});
+  await api('POST','/internal/v1/rescan/tx',{chain:document.getElementById('rtChain').value, tx_hash:h, reconcile});
   toast(t('toast.rescannedTx',{r:reconcile?t('toast.reconcileSuffix'):''}));
 }
 async function ingestDeposit(){
-  const body={chain:document.getElementById('opChain').value, coin:document.getElementById('igCoin').value.trim(),
+  const body={chain:document.getElementById('igChain').value, coin:document.getElementById('igCoin').value.trim(),
     block_number:Number(document.getElementById('igBlock').value), tx_hash:document.getElementById('rtHash').value.trim()||'0x'+'0'.repeat(64),
     log_index:Number(document.getElementById('igLog').value||0), from:document.getElementById('igFrom').value.trim(),
     to:document.getElementById('igTo').value.trim(), amount_base:document.getElementById('igAmt').value.trim(),
@@ -763,7 +789,7 @@ async function loadCoins(){
   const d=await api('GET','/internal/v1/admin/coins');
   document.getElementById('coinsTable').innerHTML=table(d.coins,[
     {h:t('col.chain'),k:'chain'},{h:t('col.symbol'),k:'symbol'},
-    {h:t('col.contract'),f:r=>r.native?'<span class="tag">native</span>':linkAddrShort(r.chain,r.contract_address)},
+    {h:t('col.contract'),f:r=>r.native?'<span class="tag">native</span>':linkToken(r.chain,r.contract_address)},
     {h:t('col.decimals'),k:'decimals'},{h:t('col.canDeposit'),f:r=>r.can_deposit?'✓':'✗'},{h:t('col.canWithdraw'),f:r=>r.can_withdraw?'✓':'✗'},
     {h:t('col.minConc'),mono:true,k:'min_concentration'},{h:t('col.maxW'),mono:true,k:'max_withdraw'},{h:t('col.maxWD'),mono:true,k:'max_withdraw_daily'},
   ]);
@@ -810,7 +836,7 @@ async function init(){
     CHAINS = list.map(c=>c.name);
     list.forEach(c=>{ EXPLORER[c.name]=c.explorer||''; });
     const opts = CHAINS.map(c=>'<option>'+esc(c)+'</option>').join('');
-    ['walletChain','wdChain','opChain','adChain','concChain','coinChain','obChain','stuckChain'].forEach(id=>document.getElementById(id).innerHTML=opts);
+    ['walletChain','wdChain','opChain','rbChain','rtChain','igChain','adChain','concChain','coinChain','obChain','stuckChain'].forEach(id=>document.getElementById(id).innerHTML=opts);
     await loadAccounts();
     const tab=(location.hash||'').slice(1); if(tab) activateTab(tab);
   }catch(e){ /* surfaced via toast */ }

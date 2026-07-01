@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/wmh/custodial-wallet/internal/chain/evm"
+	"github.com/wmh/custodial-wallet/internal/chain/solana"
 	"github.com/wmh/custodial-wallet/internal/config"
 	"github.com/wmh/custodial-wallet/internal/port"
 )
@@ -41,6 +42,8 @@ func Build(cfgs []config.ChainConfig) (*Registry, error) {
 		switch c.Kind {
 		case "evm":
 			ch, err = evm.New(c.Name, c.RPC, c.ChainID)
+		case "solana":
+			ch, err = solana.New(c.Name, c.RPC, c.Commitment)
 		default:
 			return nil, fmt.Errorf("chain %s: unknown kind %q", c.Name, c.Kind)
 		}

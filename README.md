@@ -5,10 +5,11 @@
 A compact, extensible **custodial wallet** you can read end-to-end. Integrating
 parties (exchanges or other services) call an API to get custodial addresses,
 receive deposits (chain scanning credits a ledger), and request withdrawals
-(risk → sign → broadcast → confirm). It ships with an EVM adapter (Ethereum
-**Sepolia**), native ETH + ERC20, a built-in ops console, append-only ledger
-auditing, deposit-address concentration, internal book transfers, reorg
-handling, and signed webhook callbacks.
+(risk → sign → broadcast → confirm). It ships with two chain adapters —
+**EVM** (Ethereum **Sepolia**, native ETH + ERC20) and **Solana** (**devnet**,
+native SOL + SPL tokens) — a built-in ops console, append-only ledger auditing,
+deposit-address concentration, internal book transfers, reorg handling, and
+signed webhook callbacks.
 
 > **Status:** reference implementation. It runs single-process against one MySQL
 > database, with internal boundaries (ports) drawn so the pieces most likely to
@@ -20,10 +21,10 @@ handling, and signed webhook callbacks.
 ## Features
 
 - **Accounts & API** — HMAC-signed integrator API; per-account API keys.
-- **Deposits** — continuous chain scanner + on-demand rescan (block / tx); native + ERC20; confirmations, idempotent crediting, and reconcile mode to correct past entries.
-- **Withdrawals** — idempotency, balance lock, address validation, per-coin single/daily limits, auto-sign, broadcast, and gas-fee ledgering. Stuck txs can be bumped (replace-by-fee).
+- **Deposits** — continuous chain scanner + on-demand rescan (block / tx); native + tokens (ERC20 / SPL); confirmations, idempotent crediting, and reconcile mode to correct past entries.
+- **Withdrawals** — idempotency, balance lock, address validation, per-coin single/daily limits, auto-sign, broadcast, and gas-fee ledgering. Stuck EVM txs can be bumped (replace-by-fee).
 - **Internal transfers** — a withdrawal to a same-account address settles on the books instantly (no chain tx, no gas).
-- **Concentration (sweeping)** — move deposits into a hot wallet; native single-step, ERC20 two-step gas-station via a dedicated `fee` wallet.
+- **Concentration (sweeping)** — move deposits into a hot wallet; native single-step, ERC20 two-step gas-station via a dedicated `fee` wallet, Solana SPL in one tx with the `fee`/hot wallet as separate fee payer (so empty deposit addresses need no SOL).
 - **Reorg handling** — block-hash continuity detection, rollback, and reversal of dropped deposits.
 - **Webhooks** — signed `deposit.confirmed` / `withdrawal.*` callbacks with retries and a delivery audit.
 - **Ledger audit** — every balance change is an append-only `ledger_entries` row; manual correction tools.
@@ -36,8 +37,8 @@ implementation today and a clear future replacement:
 
 | Port | Today | Future replacement |
 |------|-------|--------------------|
-| `Signer` | `signer.LocalSigner` — secp256k1 keys, AES-GCM-encrypted in MySQL | remote signer: `tss-lib` MPC + AWS KMS / Nitro Enclave |
-| `Chain` | `chain/evm` — go-ethereum `ethclient` | per-chain adapters (BTC/Tron/Solana…) |
+| `Signer` | `signer.LocalSigner` — secp256k1 (EVM) + ed25519 (Solana) keys, AES-GCM-encrypted in MySQL | remote signer: `tss-lib` MPC + AWS KMS / Nitro Enclave |
+| `Chain` | `chain/evm` (go-ethereum) + `chain/solana` (solana-go) | more per-chain adapters (BTC/Tron…) |
 | `DepositIngestor` | `ingest.Service` + internal HTTP `/ingest/*` | scanners in any language POST the same JSON; later Kafka |
 | `RiskEngine` | `risk.RuleEngine` — per-coin limits | velocity, SDN/AML, multi-sig routing |
 
@@ -58,8 +59,8 @@ See [docs/architecture.md](docs/architecture.md) for the full design and flows.
 ### Setup
 
 ```bash
-cp .env.example .env      # set DB_PASSWORD, WALLET_KEK (openssl rand -hex 32), SEPOLIA_RPC
-make migrate              # create tables + seed coins (ETH, USDC on Sepolia)
+cp .env.example .env      # set DB_PASSWORD, WALLET_KEK (openssl rand -hex 32), SEPOLIA_RPC, SOLANA_RPC
+make migrate              # create tables + seed coins (ETH/USDC on Sepolia, SOL/USDC on Solana devnet)
 ```
 
 Config lives in `config.yaml` (falls back to `config.example.yaml`); `${ENV}`

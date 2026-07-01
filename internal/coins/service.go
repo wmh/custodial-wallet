@@ -100,14 +100,25 @@ func (s *Service) Upsert(ctx context.Context, c store.Coin) (store.Coin, error) 
 	return c, nil
 }
 
-// ByContract resolves an ERC20 coin by chain and contract address
-// (case-insensitive). Empty contract returns the native coin.
+// ByContract resolves a token by chain and contract/mint address. It matches
+// exactly first — required for case-sensitive Solana base58 mints — then falls
+// back to a case-insensitive match for EVM hex addresses (which may differ only
+// in checksum casing). Empty contract returns the native coin.
 func (s *Service) ByContract(ctx context.Context, chain, contract string) (store.Coin, error) {
 	if contract == "" {
 		return s.Native(ctx, chain)
 	}
 	var c store.Coin
 	err := s.db.WithContext(ctx).
+		Where("chain = ? AND contract_address = ?", chain, contract).
+		First(&c).Error
+	if err == nil {
+		return c, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return store.Coin{}, err
+	}
+	err = s.db.WithContext(ctx).
 		Where("chain = ? AND LOWER(contract_address) = ?", chain, strings.ToLower(contract)).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -82,12 +82,23 @@ upgrade**, so the project can be hardened incrementally without re-architecting.
 
 ## Chains
 
-- **EVM only.** Only an EVM adapter ships. *Seam:* `port.Chain` — add adapters for
-  BTC/Tron/Solana/etc.; the `DepositIngestor` HTTP boundary also lets a
-  different-language scanner feed deposits without a Go adapter.
+- **EVM + Solana ship.** *Seam:* `port.Chain` — add more adapters (BTC/Tron/etc.);
+  the `DepositIngestor` HTTP boundary also lets a different-language scanner feed
+  deposits without a Go adapter.
 - **Per-chain tuning.** Confirmation thresholds and reorg depth are simple config
   values; some chains need finality gadgets or different models (UTXO, account
   abstraction).
+- **Solana ATA-rent ledger drift.** When an SPL sweep/withdrawal creates the
+  recipient's associated token account, the ~0.002 SOL rent is paid by the fee
+  payer but is *not* part of `meta.fee`, so it isn't ledgered — a small one-time
+  drift per new (owner, mint) ATA. Fix by reading the fee payer's on-chain SOL
+  delta, or by pre-creating hot/sweep ATAs out of band.
+- **Solana SPL sender attribution is best-effort.** Deposit `from` is taken from
+  the token account whose balance decreased; multi-hop or CPI transfers may not
+  resolve a precise sender (it only affects the informational `from`, not credit).
+- **Solana reorg path is dead code.** Scanning at `finalized` means the
+  parent-hash reorg/`reverseDroppedDeposits` machinery never fires; it's kept for
+  the EVM path but could be gated off per chain kind.
 
 ## Smaller cleanups
 

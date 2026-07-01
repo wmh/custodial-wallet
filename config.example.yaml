@@ -26,3 +26,13 @@ chains:
     start_block: 0        # 0 = start from chain head when the cursor is empty
     poll_interval_ms: 4000
     block_batch: 5        # max blocks scanned per continuous-loop iteration
+
+  - name: SOLANA_DEVNET
+    kind: solana
+    commitment: finalized # finalized (no reorgs) | confirmed; the indexer scans at this level
+    rpc: "${SOLANA_RPC}"  # e.g. https://api.devnet.solana.com
+    explorer: "https://solscan.io?cluster=devnet"  # cluster query is preserved in links; Solscan uses /account/ + /tx/
+    confirmations: 1      # at finalized commitment a scanned slot is already final
+    start_block: 0        # 0 = start from the current finalized slot
+    poll_interval_ms: 2000
+    block_batch: 10       # max slots scanned per iteration (skipped slots are cheap)

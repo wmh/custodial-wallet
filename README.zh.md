@@ -4,8 +4,9 @@
 
 一個精簡、可擴展、能從頭讀到尾的**託管錢包**。接入方（交易所或其他服務）透過 API
 取得託管地址、接收入金（掃鏈把金額記入帳本）、發起提幣（風控 → 簽名 → 廣播 → 確認）。
-內建 EVM adapter（以太坊 **Sepolia**）、原生 ETH + ERC20、運營控制台、append-only
-帳本稽核、入金歸集、內部劃轉、reorg 處理，以及簽章 webhook 回呼。
+內建兩個鏈 adapter——**EVM**（以太坊 **Sepolia**、原生 ETH + ERC20）與 **Solana**
+（**devnet**、原生 SOL + SPL 代幣）——運營控制台、append-only 帳本稽核、入金歸集、
+內部劃轉、reorg 處理，以及簽章 webhook 回呼。
 
 > **定位**：參考實作。單一程序、單一 MySQL，但用介面（ports）把最可能拆成獨立服務的部分
 > ——簽名、掃鏈、風控——隔開，未來可替換而不動核心。**未經專業安全稽核，請勿原樣上生產。**
@@ -14,10 +15,10 @@
 ## 功能
 
 - **帳號與 API** — HMAC 簽章的整合方 API；每帳號獨立 API key。
-- **入金** — 常駐掃鏈 + 隨選重掃（單塊／單 tx）；原生 + ERC20；確認數、冪等入帳、可「對帳」更正舊資料。
-- **提幣** — 冪等、鎖餘額、地址驗證、單筆/每日限額、自動簽、廣播、手續費入帳。卡單可加速（RBF）。
+- **入金** — 常駐掃鏈 + 隨選重掃（單塊／單 tx）；原生 + 代幣（ERC20／SPL）；確認數、冪等入帳、可「對帳」更正舊資料。
+- **提幣** — 冪等、鎖餘額、地址驗證、單筆/每日限額、自動簽、廣播、手續費入帳。EVM 卡單可加速（RBF）。
 - **內部劃轉** — 提到同帳號的我方地址時純記帳即時完成（不上鏈、不花 gas）。
-- **歸集** — 把入金掃進 hot 錢包；原生單段，ERC20 兩段式 gas-station（用獨立 `fee` 錢包撥 gas）。
+- **歸集** — 把入金掃進 hot 錢包；原生單段，ERC20 兩段式 gas-station（用獨立 `fee` 錢包撥 gas），Solana SPL 單筆交易由 `fee`/hot 錢包當獨立 fee payer（空的充值地址免持有 SOL）。
 - **Reorg 處理** — 區塊雜湊連續性偵測、回退、沖正被丟棄的入金。
 - **Webhook** — 簽章的 `deposit.confirmed` / `withdrawal.*` 回呼，含重試與投遞稽核。
 - **帳本稽核** — 每筆餘額變動都是 append-only `ledger_entries`；附手動沖正工具。
@@ -29,8 +30,8 @@
 
 | Port | 現在 | 未來替換 |
 |------|------|----------|
-| `Signer` | `signer.LocalSigner` — secp256k1，AES-GCM 加密存 MySQL | 獨立 signer：`tss-lib` MPC + AWS KMS / Nitro Enclave |
-| `Chain` | `chain/evm` — go-ethereum `ethclient` | 各鏈 adapter（BTC/Tron/Solana…） |
+| `Signer` | `signer.LocalSigner` — secp256k1（EVM）+ ed25519（Solana）金鑰，AES-GCM 加密存 MySQL | 獨立 signer：`tss-lib` MPC + AWS KMS / Nitro Enclave |
+| `Chain` | `chain/evm`（go-ethereum）+ `chain/solana`（solana-go） | 更多各鏈 adapter（BTC/Tron…） |
 | `DepositIngestor` | `ingest.Service` + 內部 HTTP `/ingest/*` | 任意語言掃鏈程式 POST 同格式；之後 Kafka |
 | `RiskEngine` | `risk.RuleEngine` — 各幣限額 | 速度限制、SDN/AML、多簽路由 |
 
@@ -51,8 +52,8 @@
 ### 設定
 
 ```bash
-cp .env.example .env      # 設 DB_PASSWORD、WALLET_KEK（openssl rand -hex 32）、SEPOLIA_RPC
-make migrate              # 建表 + seed 幣種（Sepolia 的 ETH、USDC）
+cp .env.example .env      # 設 DB_PASSWORD、WALLET_KEK（openssl rand -hex 32）、SEPOLIA_RPC、SOLANA_RPC
+make migrate              # 建表 + seed 幣種（Sepolia 的 ETH/USDC、Solana devnet 的 SOL/USDC）
 ```
 
 設定在 `config.yaml`（缺則用 `config.example.yaml`）；`${ENV}` 由 `.env` 展開。

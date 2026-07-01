@@ -21,23 +21,46 @@ import (
 
 type SignerAccount struct {
 	Address   string
-	PublicKey string // uncompressed hex
+	PublicKey string // hex (secp256k1 uncompressed / ed25519 32-byte)
 }
 
 type Signer interface {
 	// CreateAccount generates a new key for the given chain kind and returns
 	// its address and public key. The private key never leaves the signer.
 	CreateAccount(ctx context.Context, chainKind string) (SignerAccount, error)
-	// SignDigest returns a signature over digest for the key owning address.
-	// For secp256k1/EVM this is a 65-byte [R||S||V] recoverable signature.
-	SignDigest(ctx context.Context, address string, digest []byte) ([]byte, error)
+	// Sign returns a signature over payload for the key owning address. The
+	// signing scheme is chosen by the key (recorded at CreateAccount time):
+	// secp256k1/EVM signs a 32-byte digest and returns a 65-byte [R||S||V]
+	// recoverable signature; ed25519/Solana signs the full message bytes and
+	// returns a 64-byte signature.
+	Sign(ctx context.Context, address string, payload []byte) ([]byte, error)
+}
+
+// SignAll signs an unsigned tx with every required signer via the Signer,
+// returning an address->signature map ready for Chain.Broadcast. Single-signer
+// chains (EVM) yield a one-entry map; Solana multi-signer txs (fee payer +
+// authority) yield one entry per signer, all over the same payload.
+func SignAll(ctx context.Context, signer Signer, tx UnsignedTx) (map[string][]byte, error) {
+	payload := tx.SigningPayload()
+	sigs := make(map[string][]byte, len(tx.Signers()))
+	for _, addr := range tx.Signers() {
+		if _, done := sigs[addr]; done {
+			continue
+		}
+		sig, err := signer.Sign(ctx, addr, payload)
+		if err != nil {
+			return nil, err
+		}
+		sigs[addr] = sig
+	}
+	return sigs, nil
 }
 
 // ---------------------------------------------------------------------------
 // Chain: build/broadcast/query for one blockchain. Adding a chain = adding one
 // implementation. Signing is delegated to Signer: BuildTransfer produces an
-// UnsignedTx, the caller signs UnsignedTx.SigningHash() via the Signer, then
-// Broadcast reassembles and submits.
+// UnsignedTx, the caller signs UnsignedTx.SigningPayload() with each required
+// signer (see SignAll), then Broadcast reassembles and submits.
 // ---------------------------------------------------------------------------
 
 type TransferRequest struct {
@@ -46,6 +69,10 @@ type TransferRequest struct {
 	AmountBase *big.Int // base units (wei / smallest unit)
 	Contract   string   // empty = native coin
 	Decimals   uint8
+	// FeePayer, when set, is the address that pays the transaction fee instead
+	// of From (Solana lets a separate account sign as fee payer). Empty = From
+	// pays. EVM ignores this (the sender always pays gas).
+	FeePayer string
 	// Overrides for replace-by-fee (RBF) bumps; nil = use chain defaults.
 	Nonce        *uint64  // reuse a specific nonce (replace a stuck tx)
 	MinGasFeeCap *big.Int // floor for gasFeeCap
@@ -63,18 +90,25 @@ type TxMeta struct {
 	Data      string // hex, "0x"-prefixed
 }
 
-// UnsignedTx is a built-but-unsigned transaction. SigningHash is what the Signer
-// signs; the concrete implementation knows how to reassemble with the signature.
+// UnsignedTx is a built-but-unsigned transaction. SigningPayload is what each
+// Signer signs; the concrete implementation knows how to reassemble with the
+// signatures.
 type UnsignedTx interface {
 	From() string
-	SigningHash() []byte
+	// SigningPayload is the bytes every required signer signs. For EVM this is
+	// the 32-byte tx hash; for Solana it is the serialized message.
+	SigningPayload() []byte
+	// Signers lists the addresses whose signatures the tx needs, in no
+	// particular order. EVM returns just the sender; a Solana sweep returns the
+	// fee payer and the token-account authority.
+	Signers() []string
 	Meta() TxMeta
 }
 
 // Transfer is a normalized inbound/outbound value movement found on-chain.
 type Transfer struct {
 	TxHash      string
-	LogIndex    uint   // 0 for native transfers
+	LogIndex    uint // 0 for native transfers
 	BlockNumber uint64
 	From        string
 	To          string
@@ -101,8 +135,10 @@ type Chain interface {
 	// EstimateTransferFee returns the worst-case gas fee (native base units) for
 	// a transfer, for sizing native sweeps and ERC20 gas funding.
 	EstimateTransferFee(ctx context.Context, req TransferRequest) (*big.Int, error)
-	// Broadcast attaches sig to tx and submits it, returning the tx hash.
-	Broadcast(ctx context.Context, tx UnsignedTx, sig []byte) (string, error)
+	// Broadcast attaches the signatures (keyed by signer address) to tx and
+	// submits it, returning the tx hash. EVM uses the single sender signature;
+	// Solana places each signature at its account's index.
+	Broadcast(ctx context.Context, tx UnsignedTx, sigs map[string][]byte) (string, error)
 	// LatestBlock returns the current head block number.
 	LatestBlock(ctx context.Context) (uint64, error)
 	// BlockHeader returns a block's own hash and its parent hash, for reorg

@@ -5,7 +5,7 @@
 Every operation: starting services, accounts & webhooks, request signing,
 addresses/balances, chain data (scan/rescan/reorg), withdrawals, concentration,
 internal transfers, manual corrections, coin management, and direct DB queries.
-Examples use `http://localhost:8080` and chain `SEPOLIA`.
+Examples use `http://localhost:8080` and chain `SEPOLIA`; Solana specifics are in §3a.
 
 > The easiest way to do all of this is the **ops console** at
 > <http://localhost:8080/admin> (no HMAC needed). The `/internal/v1/*` endpoints
@@ -17,7 +17,7 @@ Examples use `http://localhost:8080` and chain `SEPOLIA`.
 ## 0. Start services
 
 ```bash
-make migrate        # one-time: create schema + seed coins (ETH, USDC on Sepolia)
+make migrate        # one-time: create schema + seed coins (ETH/USDC on Sepolia, SOL/USDC on Solana devnet)
 make run-api        # serves :8080
 make run-indexer    # continuous scanner (optional but recommended)
 curl -s http://localhost:8080/healthz     # {"status":"ok"}
@@ -127,8 +127,32 @@ sign_and_call GET "/api/v1/deposits?coin=ETH" ''       # &address=…&status=det
 - **Address types:** `deposit` (per-user receiving), `hot` (operational wallet /
   sweep destination), `fee` (gas wallet that funds ERC20 sweeps; falls back to
   hot if absent). Same key custody; the type is just a usage tag.
-- Each address generates a fresh secp256k1 key, AES-GCM-encrypted into `wallet_keys`.
+- Each address generates a fresh key, AES-GCM-encrypted into `wallet_keys`: secp256k1 (EVM, `0x…` hex address) or ed25519 (Solana, base58 address), chosen by the chain's kind.
 - Balances: `amount` (confirmed available, human + base), `locked` (reserved by in-flight withdrawals).
+
+---
+
+## 3a. Solana (devnet)
+
+The `SOLANA_DEVNET` chain (kind `solana`) supports native SOL and SPL tokens.
+Everything above works the same through the console/API; the differences:
+
+- **Enable it:** set `SOLANA_RPC` in `.env` (e.g. `https://api.devnet.solana.com`)
+  and keep the `SOLANA_DEVNET` entry in `config.yaml` (see `config.example.yaml`).
+  `make migrate` seeds `SOL` (9 decimals) and devnet `USDC` (SPL mint).
+- **Addresses** are base58 ed25519 public keys (not `0x…`). Fund them from a
+  devnet faucet: `solana airdrop 2 <addr> --url devnet` or <https://faucet.solana.com>;
+  get devnet USDC from <https://faucet.circle.com> (select Solana devnet).
+- **Fees:** the sending / fee-paying address needs SOL. Withdraw from a funded
+  `hot` wallet; the `fee` (or `hot`) wallet also funds SPL-sweep fees + ATA rent.
+- **SPL transfers auto-create** the recipient's associated token account (ATA)
+  when missing (rent paid by the fee payer).
+- **Confirmations:** scanned at `finalized` (commitment), so a detected deposit
+  is credited on first sight (`confirmations: 1`); expect ~15–30s latency.
+- **No RBF:** `bump` is rejected for Solana (no nonce). A dropped tx (expired
+  blockhash) is simply resent as a new tx.
+- **Explorer:** the console links to Solscan with `?cluster=devnet` (configurable
+  via the chain's `explorer` in `config.yaml`).
 
 ---
 

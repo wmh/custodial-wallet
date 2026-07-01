@@ -17,7 +17,10 @@ var _ port.UnsignedTx = (*unsignedTx)(nil)
 
 func (u *unsignedTx) From() string { return u.from }
 
-func (u *unsignedTx) SigningHash() []byte { return u.signer.Hash(u.tx).Bytes() }
+func (u *unsignedTx) SigningPayload() []byte { return u.signer.Hash(u.tx).Bytes() }
+
+// Signers: an EVM tx is authorized by a single sender signature.
+func (u *unsignedTx) Signers() []string { return []string{u.from} }
 
 func (u *unsignedTx) Meta() port.TxMeta {
 	tx := u.tx

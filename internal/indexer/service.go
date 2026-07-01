@@ -121,7 +121,20 @@ func (s *Service) RescanTx(ctx context.Context, chainName, txHash string, reconc
 			}
 		}
 	}
-	return s.settleWithdrawalByTx(ctx, chain, chainName, txHash, head, reconcile)
+	if err := s.settleWithdrawalByTx(ctx, chain, chainName, txHash, head, reconcile); err != nil {
+		return err
+	}
+	// The tx may also back a concentration sweep/gas-funding (settled by the
+	// advancer, not the deposit/withdrawal paths above). Advance the chain's
+	// pending concentrations so an operator rescan settles them too, instead of
+	// having to wait for the continuous loop. Log-and-continue: a failure here
+	// must not mask the rescan's primary result.
+	if s.advancer != nil {
+		if err := s.advancer.Advance(ctx, chainName, head); err != nil {
+			log.Printf("[indexer] %s rescan-tx concentration advance error: %v", chainName, err)
+		}
+	}
+	return nil
 }
 
 // Run drives the continuous scan loop for a chain until ctx is cancelled.
@@ -164,6 +177,17 @@ func (s *Service) tick(ctx context.Context, chain port.Chain, chainName string, 
 			hash, parent, err := chain.BlockHeader(ctx, n)
 			if err != nil {
 				return err
+			}
+			// Empty hash = no block produced at this height (e.g. a Solana
+			// skipped slot). Advance past it without scanning or reorg-checking,
+			// preserving the last real block hash so parent-continuity still
+			// chains across the gap.
+			if hash == "" {
+				if err := s.saveCursor(ctx, chainName, n, cur.LastBlockHash); err != nil {
+					return err
+				}
+				cur.LastScannedBlock = n
+				continue
 			}
 			// Reorg: the next block's parent no longer matches our scanned tip.
 			if cur.LastBlockHash != "" && parent != cur.LastBlockHash {

@@ -49,8 +49,8 @@
 
 | Port | 職責 | 現在 | 未來 |
 |------|------|------|------|
-| `Signer` | 金鑰託管 + 簽名 | 本機 secp256k1，AES-GCM 加密存 MySQL | tss-lib MPC + KMS / Nitro Enclave |
-| `Chain` | 建交易/廣播/查詢 | go-ethereum（EVM） | 各鏈 adapter（BTC/Tron/Solana…） |
+| `Signer` | 金鑰託管 + 簽名 | 本機 secp256k1（EVM）+ ed25519（Solana），AES-GCM 加密存 MySQL | tss-lib MPC + KMS / Nitro Enclave |
+| `Chain` | 建交易/廣播/查詢 | go-ethereum（EVM）+ solana-go（Solana） | 更多各鏈 adapter（BTC/Tron…） |
 | `DepositIngestor` | 掃鏈→帳本邊界 | in-process + HTTP `/ingest/*` | 異語言掃鏈 / Kafka |
 | `RiskEngine` | 放行 + 簽名決策 | `RuleEngine`（各幣限額） | 速度限制、SDN/AML、多簽路由 |
 
@@ -70,8 +70,8 @@
 ```
 POST /api/v1/addresses {chain[, type]}
   → wallet.CreateAddress
-  → Signer.CreateAccount   — 產 secp256k1 私鑰
-                           — 私鑰用 KEK 做 AES-GCM 加密 → 存 wallet_keys
+  → Signer.CreateAccount   — 依鏈類型產私鑰（secp256k1→EVM hex 地址；ed25519→Solana base58 地址）
+                           — 私鑰用 KEK 做 AES-GCM 加密 → 存 wallet_keys（含 scheme）
                            — 回傳地址（由公鑰推導）
   → 寫 addresses（歸屬此帳號）
   → 回傳 0x… 給接入方
@@ -84,10 +84,11 @@ POST /api/v1/addresses {chain[, type]}
 ```
 indexer（常駐）或運營重掃（block / tx）
   1. 取 watched 地址清單（我方所有地址）
-  2. Chain.ScanBlock/ScanTx → 原生 ETH 轉帳 + ERC20 Transfer log
+  2. Chain.ScanBlock/ScanTx → EVM：原生 ETH + ERC20 Transfer log；
+       Solana：由帳戶/代幣餘額 delta 得出原生 SOL + SPL 入帳（掃 finalized）
   3. 篩出 to ∈ 我方地址 的轉帳
   4. 跳過 from ∈ 我方地址 的轉帳（內部移轉，不算入金）
-  5. coins 把 合約地址 → 已知幣種（USDC…）；原生 → ETH
+  5. coins 把 合約/mint → 已知幣種（USDC…）；原生 → ETH / SOL
   6. DepositIngestor.RecordDeposit → deposits(status=detected)，以 chain+tx+log_index 去重
   7. UpdateConfirmations(confs = head − block + 1)
        confs < 門檻  → 只更新確認數
@@ -104,9 +105,14 @@ POST /api/v1/withdrawals {client_withdraw_id, chain, coin, to, amount}
   2. 選來源地址 + 鎖餘額（可用 = amount − locked）
   3. RiskEngine.Evaluate → 放行 + 簽名方式（各幣單筆/每日限額）
   4. 若 to 是同帳號我方地址 → 內部劃轉（不上鏈）— 見 E
-  5. Chain.BuildTransfer → nonce / gas / EIP-1559；預檢來源原生幣是否夠付 gas
-  6. Signer.SignDigest(from, hash) → 65-byte 簽章
-  7. Chain.Broadcast → tx_hash；寫 transactions + withdrawals(status=sent)
+  5. Chain.BuildTransfer → UnsignedTx
+       EVM：   nonce / gas / EIP-1559
+       Solana：recent blockhash、ATA（收款方 ATA 不存在則自動建）、可選獨立 fee payer
+     預檢來源原生幣是否夠付手續費
+  6. SignAll：對 UnsignedTx.Signers() 每個地址呼叫 Signer.Sign(addr, UnsignedTx.SigningPayload())
+       EVM：   對 tx hash 產一個 65-byte secp256k1 簽章
+       Solana：對 message 每個 signer 各產一個 64-byte ed25519 簽章（fee payer + authority）
+  7. Chain.Broadcast(sigs) → tx_hash；寫 transactions + withdrawals(status=sent)
        ↓ 之後由 indexer / rescan-tx 結算
   8. confs ≥ 門檻 → withdrawals=confirmed
        fee = gasUsed × effectiveGasPrice（receipt）
@@ -117,16 +123,18 @@ POST /api/v1/withdrawals {client_withdraw_id, chain, coin, to, amount}
 
 `locked` 讓「已送出但未確認」的錢不會被重複動用。**手續費記帳**：本金扣「提領幣」、gas 一律扣「原生幣」；當提領幣就是原生幣時兩者同筆 → 淨扣 `提領額 + fee`。實付 fee 從 receipt 解析、存於 `transactions.gas_used/fee_paid`。
 
-**卡單**（gas 太低）可加速——RBF：同 nonce、+25% gas、重簽重送。
+**卡單**（gas 太低）可加速——RBF：同 nonce、+25% gas、重簽重送。**僅限 EVM**——
+Solana 無 nonce/RBF，被丟棄的 tx（blockhash 過期）直接重建重送即可。
 
 ### D. 歸集（sweeping）
 
 把零散入金掃進該帳號的 `hot` 錢包。
 
-- **原生** — 單段：deposit 地址自付 gas，送出 `餘額 − gas`。
+- **原生（ETH / SOL）** — 單段：deposit 地址自付手續費，送出 `餘額 − 手續費`。
 - **ERC20（gas-station 兩段）** — `fee` 錢包先撥原生 gas 給 deposit 地址；確認後 deposit 地址把 token 掃到 hot。
+- **Solana SPL（單段、獨立 fee payer）** — 一筆交易由 deposit 地址（token authority）與 `fee`/hot 錢包（fee payer，兼付 ATA 建立 rent）雙簽，空的 deposit 地址免持有 SOL；手續費從 fee payer 扣。
 
-狀態機：`pending → [gas_funding → gas_funded] → sweeping → success`。indexer 推進；ledger 記 `concentration_*` 與 `gas_fund_*`。
+狀態機：`pending → [gas_funding → gas_funded] → sweeping → success`。indexer 推進（運營對 sweep tx 做 rescan-tx 也會推進）；ledger 記 `concentration_*` 與 `gas_fund_*`。
 
 ### E. 內部劃轉（netting）
 

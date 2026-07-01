@@ -13,21 +13,21 @@ import (
 // credit/debit/lock/reversal writes one, so the full history of a balance — and
 // exactly what each rescan/reconcile changed — is reconstructable.
 type LedgerEntry struct {
-	ID           uint64 `gorm:"primaryKey"`
-	Address      string `gorm:"size:128;not null;index:idx_ledger_addr"`
-	Chain        string `gorm:"size:32;not null"`
-	Coin         string `gorm:"size:32;not null;index:idx_ledger_addr"`
-	DeltaAmount  string `gorm:"size:80;not null"` // signed
-	DeltaLocked  string `gorm:"size:80;not null"` // signed
-	AmountAfter  string `gorm:"size:80;not null"`
-	LockedAfter  string `gorm:"size:80;not null"`
-	Reason       string `gorm:"size:40;not null"`             // e.g. deposit_credit, withdraw_fee, manual_correction
-	RefType      string `gorm:"size:16;index:idx_ledger_ref"` // deposit | withdrawal | manual
-	RefID        uint64 `gorm:"index:idx_ledger_ref"`
-	TxHash       string `gorm:"size:80;index"`
-	Operator     string `gorm:"size:64"`  // who made a manual correction (empty for automatic entries)
-	Note         string `gorm:"size:255"` // operator reason for a manual correction
-	CreatedAt    time.Time
+	ID          uint64 `gorm:"primaryKey"`
+	Address     string `gorm:"size:128;not null;index:idx_ledger_addr"`
+	Chain       string `gorm:"size:32;not null"`
+	Coin        string `gorm:"size:32;not null;index:idx_ledger_addr"`
+	DeltaAmount string `gorm:"size:80;not null"` // signed
+	DeltaLocked string `gorm:"size:80;not null"` // signed
+	AmountAfter string `gorm:"size:80;not null"`
+	LockedAfter string `gorm:"size:80;not null"`
+	Reason      string `gorm:"size:40;not null"`             // e.g. deposit_credit, withdraw_fee, manual_correction
+	RefType     string `gorm:"size:16;index:idx_ledger_ref"` // deposit | withdrawal | manual
+	RefID       uint64 `gorm:"index:idx_ledger_ref"`
+	TxHash      string `gorm:"size:128;index"`
+	Operator    string `gorm:"size:64"`  // who made a manual correction (empty for automatic entries)
+	Note        string `gorm:"size:255"` // operator reason for a manual correction
+	CreatedAt   time.Time
 }
 
 // LedgerRef tags a balance mutation for the audit log.

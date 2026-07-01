@@ -222,7 +222,7 @@ func (s *Service) signAndBroadcast(ctx context.Context, chain port.Chain, w *sto
 	if err != nil {
 		return s.fail(ctx, w, amountBase, "build tx: "+err.Error())
 	}
-	sig, err := s.signer.SignDigest(ctx, w.FromAddr, unsigned.SigningHash())
+	sigs, err := port.SignAll(ctx, s.signer, unsigned)
 	if err != nil {
 		return s.fail(ctx, w, amountBase, "sign: "+err.Error())
 	}
@@ -230,7 +230,7 @@ func (s *Service) signAndBroadcast(ctx context.Context, chain port.Chain, w *sto
 	// crash between Broadcast and the Create/Update below would leave an untracked
 	// on-chain tx. A reliable design persists the (deterministic) signed-tx hash
 	// before broadcasting and reconciles by it; see docs/improvements.md.
-	txHash, err := chain.Broadcast(ctx, unsigned, sig)
+	txHash, err := chain.Broadcast(ctx, unsigned, sigs)
 	if err != nil {
 		return s.fail(ctx, w, amountBase, "broadcast: "+err.Error())
 	}
@@ -281,6 +281,12 @@ func (s *Service) Bump(ctx context.Context, accountID, withdrawalID uint64) (sto
 	if w.Status != domain.WithdrawSent {
 		return store.Withdrawal{}, fmt.Errorf("withdrawal not in 'sent' state (is %q)", w.Status)
 	}
+	// RBF (same-nonce, higher-fee replacement) is EVM-specific. Solana has no
+	// nonce/RBF: a stuck tx is one whose blockhash expired and was dropped, so
+	// the remedy is to rebuild and resend, not bump.
+	if k := s.chains.Kind(w.Chain); k != "evm" {
+		return store.Withdrawal{}, fmt.Errorf("fee bump not supported on %s (kind %q)", w.Chain, k)
+	}
 	tx, ok := s.Transaction(ctx, w.ID)
 	if !ok {
 		return store.Withdrawal{}, errors.New("no transaction to bump")
@@ -308,14 +314,14 @@ func (s *Service) Bump(ctx context.Context, accountID, withdrawalID uint64) (sto
 	if err != nil {
 		return store.Withdrawal{}, fmt.Errorf("rebuild: %w", err)
 	}
-	sig, err := s.signer.SignDigest(ctx, w.FromAddr, unsigned.SigningHash())
+	sigs, err := port.SignAll(ctx, s.signer, unsigned)
 	if err != nil {
 		return store.Withdrawal{}, fmt.Errorf("sign: %w", err)
 	}
 	// NOTE: rebroadcast precedes the tx_hash update below; a crash in
 	// between leaves the bumped tx untracked (the indexer still watches the old
 	// hash). See docs/improvements.md (reliable broadcast).
-	newHash, err := chain.Broadcast(ctx, unsigned, sig)
+	newHash, err := chain.Broadcast(ctx, unsigned, sigs)
 	if err != nil {
 		return store.Withdrawal{}, fmt.Errorf("rebroadcast: %w", err)
 	}

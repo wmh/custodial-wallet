@@ -23,7 +23,7 @@
 ## 0. 啟動服務
 
 ```bash
-# 一次性：建 schema + seed 幣種（ETH、Sepolia USDC）
+# 一次性：建 schema + seed 幣種（Sepolia 的 ETH/USDC、Solana devnet 的 SOL/USDC）
 make migrate
 
 # 啟動 API（:8080）
@@ -157,7 +157,7 @@ go run ./cmd/smoke balances $SECRET $APIKEY <address>
 
 ### 3.1 產生一個新的代管入金地址
 
-每呼叫一次就產生一把新私鑰（secp256k1，AES-GCM 加密存 DB），回傳對應地址。
+每呼叫一次就產生一把新私鑰（依鏈類型：EVM 用 secp256k1、`0x…` hex 地址；Solana 用 ed25519、base58 地址），AES-GCM 加密存 DB，回傳對應地址。
 
 ```bash
 sign_and_call POST /api/v1/addresses '{"chain":"SEPOLIA"}'
@@ -212,6 +212,18 @@ sign_and_call GET "/api/v1/balances?address=0xc617...B795" ''
 sign_and_call GET "/api/v1/deposits?coin=ETH" ''
 # 也可加 &address=... 或 &status=detected|confirmed
 ```
+
+### 3.5 Solana（devnet）
+
+`SOLANA_DEVNET`（kind `solana`）支援原生 SOL 與 SPL 代幣；控制台/API 操作與上面相同，差異在：
+
+- **啟用**：`.env` 設 `SOLANA_RPC`（如 `https://api.devnet.solana.com`），並保留 `config.yaml` 的 `SOLANA_DEVNET` 條目（見 `config.example.yaml`）。`make migrate` 會 seed `SOL`（9 位）與 devnet `USDC`（SPL mint）。
+- **地址**是 base58 ed25519 公鑰（非 `0x…`）。用 devnet 水龍頭充值：`solana airdrop 2 <位址> --url devnet` 或 <https://faucet.solana.com>；devnet USDC 到 <https://faucet.circle.com>（選 Solana devnet）。
+- **手續費**：出款/付費地址需有 SOL。提幣建議走已充值的 `hot`；`fee`（或 `hot`）錢包另負擔 SPL 歸集手續費 + ATA rent。
+- **SPL 轉帳**：收款方 ATA 不存在時**自動建立**（rent 由 fee payer 付）。
+- **確認數**：以 `finalized` commitment 掃描，入金即掃即入帳（`confirmations: 1`），延遲約 15–30 秒。
+- **無 RBF**：Solana 不支援 `bump`（無 nonce）；被丟棄的 tx（blockhash 過期）重送一筆新的即可。
+- **瀏覽器**：控制台連到 Solscan 並帶 `?cluster=devnet`（可由該鏈的 `explorer` 設定調整）。
 
 ---
 

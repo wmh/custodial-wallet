@@ -46,6 +46,9 @@ func SeedCoins(db *gorm.DB) error {
 		{Chain: "SEPOLIA", Symbol: "ETH", ContractAddress: "", Decimals: 18, CanDeposit: true, CanWithdraw: true},
 		// Circle USDC on Sepolia
 		{Chain: "SEPOLIA", Symbol: "USDC", ContractAddress: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", Decimals: 6, CanDeposit: true, CanWithdraw: true},
+		// Solana devnet: native SOL (9 decimals) + Circle devnet USDC (SPL mint, 6 decimals).
+		{Chain: "SOLANA_DEVNET", Symbol: "SOL", ContractAddress: "", Decimals: 9, CanDeposit: true, CanWithdraw: true},
+		{Chain: "SOLANA_DEVNET", Symbol: "USDC", ContractAddress: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", Decimals: 6, CanDeposit: true, CanWithdraw: true},
 	}
 	for _, c := range defaults {
 		var existing Coin

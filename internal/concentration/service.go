@@ -65,7 +65,36 @@ func (s *Service) Sweep(ctx context.Context, accountID uint64, chainName, coinSy
 	if coin.ContractAddress == "" {
 		return s.startNativeSweep(ctx, chain, accountID, coin, fromAddr, hot, avail)
 	}
+	// Solana SPL sweeps are a single tx with a separate fee payer (the gas/hot
+	// wallet), so the empty deposit address needs no SOL — no gas-funding step.
+	if s.chains.Kind(chainName) == "solana" {
+		return s.startSolanaTokenSweep(ctx, chain, accountID, coin, fromAddr, hot, avail)
+	}
 	return s.startERC20Sweep(ctx, chain, accountID, coin, fromAddr, hot, avail)
+}
+
+// startSolanaTokenSweep sweeps an SPL token from the deposit address to the hot
+// wallet in one tx, with the gas/fee wallet as fee payer (and ATA-rent payer).
+// The deposit address only signs as the token authority; it spends no SOL.
+func (s *Service) startSolanaTokenSweep(ctx context.Context, chain port.Chain, accountID uint64, coin store.Coin, from, hot string, availToken *big.Int) (store.Concentration, error) {
+	gasWallet, err := s.pickGasWallet(ctx, accountID, chain.Name(), hot)
+	if err != nil {
+		return store.Concentration{}, err
+	}
+	// NOTE: broadcast precedes the row write (see reliable-broadcast note above).
+	txHash, err := s.send(ctx, chain, from, hot, availToken, coin.ContractAddress, coin.Decimals, gasWallet)
+	if err != nil {
+		return store.Concentration{}, err
+	}
+	c := store.Concentration{
+		AccountID: accountID, Chain: chain.Name(), Coin: coin.Symbol,
+		FromAddr: from, ToAddr: hot, Amount: availToken.String(),
+		GasWallet: gasWallet, SweepTx: txHash, Status: domain.ConcentrationSweeping,
+	}
+	if err := s.db.WithContext(ctx).Create(&c).Error; err != nil {
+		return store.Concentration{}, fmt.Errorf("store concentration: %w", err)
+	}
+	return c, nil
 }
 
 // startNativeSweep sweeps (available - gas) of the native coin in one tx.
@@ -82,7 +111,7 @@ func (s *Service) startNativeSweep(ctx context.Context, chain port.Chain, accoun
 	// created, so a crash in between would leave an untracked on-chain sweep. A
 	// reliable design records the (deterministic) tx hash before broadcasting;
 	// see docs/improvements.md (reliable broadcast).
-	txHash, err := s.send(ctx, chain, from, hot, value, "", coin.Decimals)
+	txHash, err := s.send(ctx, chain, from, hot, value, "", coin.Decimals, "")
 	if err != nil {
 		return store.Concentration{}, err
 	}
@@ -114,7 +143,7 @@ func (s *Service) startERC20Sweep(ctx context.Context, chain port.Chain, account
 	if err != nil {
 		return store.Concentration{}, err
 	}
-	txHash, err := s.send(ctx, chain, gasWallet, from, gasFund, "", 18)
+	txHash, err := s.send(ctx, chain, gasWallet, from, gasFund, "", 18, "")
 	if err != nil {
 		return store.Concentration{}, fmt.Errorf("gas funding: %w", err)
 	}
@@ -198,7 +227,7 @@ func (s *Service) sendERC20Sweep(ctx context.Context, chain port.Chain, c *store
 	// NOTE: the token sweep is broadcast before sweep_tx is persisted;
 	// a crash in between leaves the concentration in "sweeping" with no hash to
 	// settle by. See docs/improvements.md (reliable broadcast).
-	txHash, err := s.send(ctx, chain, c.FromAddr, c.ToAddr, bigOrZero(c.Amount), coin.ContractAddress, coin.Decimals)
+	txHash, err := s.send(ctx, chain, c.FromAddr, c.ToAddr, bigOrZero(c.Amount), coin.ContractAddress, coin.Decimals, "")
 	if err != nil {
 		return s.markFailed(ctx, c, "send sweep: "+err.Error())
 	}
@@ -275,13 +304,19 @@ func (s *Service) settleSweep(ctx context.Context, chain port.Chain, c *store.Co
 		if err := store.AddBalance(tx, c.ToAddr, c.Chain, c.Coin, amount, nil, ref("concentration_in")); err != nil {
 			return err
 		}
-		// gas fee off the deposit address (native coin)
+		// Gas fee, in the native coin. EVM: the deposit address pays its own
+		// sweep gas (funded earlier for ERC20). Solana SPL: the separate fee
+		// payer (gas/hot wallet) paid it, so debit there instead.
 		feeCoin := c.Coin
 		if coin.ContractAddress != "" {
 			feeCoin = native
 		}
+		feePayer := c.FromAddr
+		if coin.ContractAddress != "" && s.chains.Kind(c.Chain) == "solana" && c.GasWallet != "" {
+			feePayer = c.GasWallet
+		}
 		if fee.Sign() > 0 && feeCoin != "" {
-			if err := store.AddBalance(tx, c.FromAddr, c.Chain, feeCoin, new(big.Int).Neg(fee), nil, ref("concentration_fee")); err != nil {
+			if err := store.AddBalance(tx, feePayer, c.Chain, feeCoin, new(big.Int).Neg(fee), nil, ref("concentration_fee")); err != nil {
 				return err
 			}
 		}
@@ -336,20 +371,22 @@ func (s *Service) List(ctx context.Context, accountID uint64) ([]store.Concentra
 // --- helpers ---
 
 // send builds, signs and broadcasts a transfer from->to, serialised per from.
-func (s *Service) send(ctx context.Context, chain port.Chain, from, to string, amount *big.Int, contract string, decimals uint8) (string, error) {
+// feePayer (empty = from pays) names a separate fee payer (Solana); the tx may
+// then require multiple signatures, which SignAll collects.
+func (s *Service) send(ctx context.Context, chain port.Chain, from, to string, amount *big.Int, contract string, decimals uint8, feePayer string) (string, error) {
 	unlock := s.lockNonce(from)
 	defer unlock()
 	unsigned, err := chain.BuildTransfer(ctx, port.TransferRequest{
-		From: from, To: to, AmountBase: amount, Contract: contract, Decimals: decimals,
+		From: from, To: to, AmountBase: amount, Contract: contract, Decimals: decimals, FeePayer: feePayer,
 	})
 	if err != nil {
 		return "", fmt.Errorf("build tx: %w", err)
 	}
-	sig, err := s.signer.SignDigest(ctx, from, unsigned.SigningHash())
+	sigs, err := port.SignAll(ctx, s.signer, unsigned)
 	if err != nil {
 		return "", fmt.Errorf("sign: %w", err)
 	}
-	txHash, err := chain.Broadcast(ctx, unsigned, sig)
+	txHash, err := chain.Broadcast(ctx, unsigned, sigs)
 	if err != nil {
 		return "", fmt.Errorf("broadcast: %w", err)
 	}

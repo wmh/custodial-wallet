@@ -30,8 +30,10 @@ func (f *fakeChain) BuildTransfer(context.Context, port.TransferRequest) (port.U
 func (f *fakeChain) EstimateTransferFee(context.Context, port.TransferRequest) (*big.Int, error) {
 	return big.NewInt(0), nil
 }
-func (f *fakeChain) Broadcast(context.Context, port.UnsignedTx, []byte) (string, error) { return "", nil }
-func (f *fakeChain) LatestBlock(context.Context) (uint64, error)                        { return 0, nil }
+func (f *fakeChain) Broadcast(context.Context, port.UnsignedTx, map[string][]byte) (string, error) {
+	return "", nil
+}
+func (f *fakeChain) LatestBlock(context.Context) (uint64, error) { return 0, nil }
 func (f *fakeChain) ScanBlock(context.Context, uint64, []string) ([]port.Transfer, error) {
 	return nil, nil
 }

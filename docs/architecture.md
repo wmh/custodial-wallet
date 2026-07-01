@@ -53,8 +53,8 @@ service without changing the core flows.
 
 | Port | Responsibility | Today | Future |
 |------|----------------|-------|--------|
-| `Signer` | key custody + signing | local secp256k1, AES-GCM encrypted in MySQL | tss-lib MPC + KMS / Nitro Enclave |
-| `Chain` | build / broadcast / query | go-ethereum (EVM) | per-chain adapters (BTC/Tron/Solana…) |
+| `Signer` | key custody + signing | local secp256k1 (EVM) + ed25519 (Solana), AES-GCM encrypted in MySQL | tss-lib MPC + KMS / Nitro Enclave |
+| `Chain` | build / broadcast / query | go-ethereum (EVM) + solana-go (Solana) | more per-chain adapters (BTC/Tron…) |
 | `DepositIngestor` | scanner → ledger boundary | in-process + HTTP `/ingest/*` | other-language scanners / Kafka |
 | `RiskEngine` | allow + signing decision | `RuleEngine` (per-coin limits) | velocity, SDN/AML, multi-sig routing |
 
@@ -77,8 +77,9 @@ Two binaries share the same services and DB:
 ```
 POST /api/v1/addresses {chain[, type]}
   → wallet.CreateAddress
-  → Signer.CreateAccount   — generate secp256k1 key
-                           — encrypt private key with the KEK (AES-GCM) → wallet_keys
+  → Signer.CreateAccount   — generate the key for the chain kind
+                             (secp256k1 → EVM hex address; ed25519 → Solana base58 address)
+                           — encrypt private key with the KEK (AES-GCM) → wallet_keys (+ scheme)
                            — return the address (derived from the public key)
   → write addresses (owned by this account)
   → return 0x… to the integrator
@@ -93,10 +94,11 @@ or `fee` (funds gas for ERC20 sweeps).
 ```
 indexer (continuous) or operator rescan (block / tx)
   1. fetch the watched address set (all our addresses)
-  2. Chain.ScanBlock/ScanTx → native ETH transfers + ERC20 Transfer logs
+  2. Chain.ScanBlock/ScanTx → EVM: native ETH + ERC20 Transfer logs;
+       Solana: native SOL + SPL credits from account/token balance deltas (scanned at finalized)
   3. keep transfers whose `to` ∈ our addresses
   4. skip transfers whose `from` ∈ our addresses (internal movement, not a deposit)
-  5. coins maps contract → known coin (USDC…); native → ETH
+  5. coins maps contract/mint → known coin (USDC…); native → ETH / SOL
   6. DepositIngestor.RecordDeposit → deposits(status=detected), unique on chain+tx+log_index
   7. UpdateConfirmations(confs = head - block + 1)
        confs < threshold  → just update the count
@@ -114,10 +116,14 @@ POST /api/v1/withdrawals {client_withdraw_id, chain, coin, to, amount}
   2. pick a funded source address + lock the amount (available = amount − locked)
   3. RiskEngine.Evaluate → approve + signing method (per-coin single/daily limits)
   4. if `to` is a same-account address → internal book transfer (no chain tx) — see E
-  5. Chain.BuildTransfer → nonce / gas / EIP-1559
-     pre-check the source has enough native coin for gas
-  6. Signer.SignDigest(from, hash) → 65-byte signature
-  7. Chain.Broadcast → tx_hash; write transactions + withdrawals(status=sent)
+  5. Chain.BuildTransfer → an UnsignedTx
+       EVM:    nonce / gas / EIP-1559
+       Solana: recent blockhash, ATAs (auto-create recipient ATA), optional separate fee payer
+     pre-check the source has enough native coin for the fee
+  6. SignAll: for each addr in UnsignedTx.Signers(), Signer.Sign(addr, UnsignedTx.SigningPayload())
+       EVM:    one 65-byte secp256k1 sig over the tx hash
+       Solana: one 64-byte ed25519 sig over the message, per signer (fee payer + authority)
+  7. Chain.Broadcast(sigs) → tx_hash; write transactions + withdrawals(status=sent)
        ↓ later settled by the indexer / rescan-tx
   8. confs ≥ threshold → withdrawals=confirmed
        fee = gasUsed × effectiveGasPrice (from the receipt)
@@ -133,17 +139,20 @@ netting to `value + fee`. The actual fee is parsed from the receipt and stored
 in `transactions.gas_used/fee_paid`.
 
 **Stuck transactions** (gas too low) can be bumped — replace-by-fee: same nonce,
-+25% fees, re-signed and re-broadcast.
++25% fees, re-signed and re-broadcast. **EVM only** — Solana has no nonce/RBF, so
+a dropped tx (expired blockhash) is simply rebuilt and resent.
 
 ### D. Concentration (sweeping)
 
 Move scattered deposits into the account's `hot` wallet.
 
-- **Native** — one step: deposit address pays its own gas and sends `balance − gas`.
+- **Native (ETH / SOL)** — one step: the deposit address pays its own fee and sends `balance − fee`.
 - **ERC20 (gas-station, two steps)** — the `fee` wallet sends native gas to the deposit address; once that confirms, the deposit address sweeps the token to the hot wallet.
+- **Solana SPL (one step, separate fee payer)** — a single tx signed by the deposit address (token authority) **and** the `fee`/hot wallet (fee payer, which also pays any ATA-creation rent), so the empty deposit address needs no SOL. The fee is debited from the fee payer.
 
 State machine: `pending → [gas_funding → gas_funded] → sweeping → success`.
-The indexer advances it; ledger entries are `concentration_*` and `gas_fund_*`.
+The indexer advances it (as does an operator rescan-tx of the sweep); ledger
+entries are `concentration_*` and `gas_fund_*`.
 
 ### E. Internal transfer (netting)
 

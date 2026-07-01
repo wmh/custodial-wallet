@@ -2,11 +2,13 @@ package signer
 
 import (
 	"context"
+	"crypto/ed25519"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 	"github.com/glebarez/sqlite"
+	"github.com/wmh/custodial-wallet/internal/base58"
 	"github.com/wmh/custodial-wallet/internal/crypto"
 	"github.com/wmh/custodial-wallet/internal/store"
 	"gorm.io/gorm"
@@ -28,9 +30,9 @@ func newTestSigner(t *testing.T) *LocalSigner {
 	return NewLocalSigner(db, enc)
 }
 
-// TestSignDigestRecoversAddress is the core security property: the signature
-// produced by SignDigest must recover to the address returned by CreateAccount.
-func TestSignDigestRecoversAddress(t *testing.T) {
+// TestSignRecoversAddress is the core security property for EVM keys: the
+// signature produced by Sign must recover to the address from CreateAccount.
+func TestSignRecoversAddress(t *testing.T) {
 	s := newTestSigner(t)
 	ctx := context.Background()
 
@@ -40,7 +42,7 @@ func TestSignDigestRecoversAddress(t *testing.T) {
 	}
 
 	digest := ethcrypto.Keccak256([]byte("withdraw 1.5 ETH"))
-	sig, err := s.SignDigest(ctx, acct.Address, digest)
+	sig, err := s.Sign(ctx, acct.Address, digest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,15 +60,45 @@ func TestSignDigestRecoversAddress(t *testing.T) {
 	}
 }
 
-func TestSignDigestUnknownAddress(t *testing.T) {
+// TestSignEd25519Verifies is the equivalent property for Solana keys: the
+// 64-byte signature over the raw message must verify against the base58 pubkey
+// (the address) returned by CreateAccount.
+func TestSignEd25519Verifies(t *testing.T) {
 	s := newTestSigner(t)
-	_, err := s.SignDigest(context.Background(), "0xdeadbeef", ethcrypto.Keccak256([]byte("x")))
+	ctx := context.Background()
+
+	acct, err := s.CreateAccount(ctx, "solana")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	msg := []byte("solana message bytes, not a 32-byte digest")
+	sig, err := s.Sign(ctx, acct.Address, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sig) != ed25519.SignatureSize {
+		t.Fatalf("expected 64-byte signature, got %d", len(sig))
+	}
+
+	pub, err := base58.Decode(acct.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), msg, sig) {
+		t.Fatal("signature did not verify against the account pubkey")
+	}
+}
+
+func TestSignUnknownAddress(t *testing.T) {
+	s := newTestSigner(t)
+	_, err := s.Sign(context.Background(), "0xdeadbeef", ethcrypto.Keccak256([]byte("x")))
 	if err == nil {
 		t.Fatal("expected error for unknown address")
 	}
 }
 
-func TestCreateAccountRejectsNonEVM(t *testing.T) {
+func TestCreateAccountRejectsUnknownKind(t *testing.T) {
 	s := newTestSigner(t)
 	if _, err := s.CreateAccount(context.Background(), "btc"); err == nil {
 		t.Fatal("expected error for unsupported chain kind")

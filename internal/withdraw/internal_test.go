@@ -18,17 +18,19 @@ import (
 // fakeChain only needs ValidateAddress for the internal-transfer path (no broadcast).
 type fakeChain struct{}
 
-func (fakeChain) Name() string                  { return "SEPOLIA" }
-func (fakeChain) ValidateAddress(string) bool    { return true }
+func (fakeChain) Name() string                { return "SEPOLIA" }
+func (fakeChain) ValidateAddress(string) bool { return true }
 func (fakeChain) BuildTransfer(context.Context, port.TransferRequest) (port.UnsignedTx, error) {
 	return nil, nil
 }
 func (fakeChain) EstimateTransferFee(context.Context, port.TransferRequest) (*big.Int, error) {
 	return big.NewInt(0), nil
 }
-func (fakeChain) Broadcast(context.Context, port.UnsignedTx, []byte) (string, error) { return "", nil }
-func (fakeChain) LatestBlock(context.Context) (uint64, error)                        { return 0, nil }
-func (fakeChain) BlockHeader(context.Context, uint64) (string, string, error)        { return "", "", nil }
+func (fakeChain) Broadcast(context.Context, port.UnsignedTx, map[string][]byte) (string, error) {
+	return "", nil
+}
+func (fakeChain) LatestBlock(context.Context) (uint64, error)                 { return 0, nil }
+func (fakeChain) BlockHeader(context.Context, uint64) (string, string, error) { return "", "", nil }
 func (fakeChain) ScanBlock(context.Context, uint64, []string) ([]port.Transfer, error) {
 	return nil, nil
 }

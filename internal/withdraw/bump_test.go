@@ -19,9 +19,12 @@ import (
 
 type bumpUnsigned struct{}
 
-func (bumpUnsigned) From() string         { return "0xFROM" }
-func (bumpUnsigned) SigningHash() []byte  { return make([]byte, 32) }
-func (bumpUnsigned) Meta() port.TxMeta    { return port.TxMeta{Nonce: 5, GasFeeCap: "125", GasTipCap: "12"} }
+func (bumpUnsigned) From() string           { return "0xFROM" }
+func (bumpUnsigned) SigningPayload() []byte { return make([]byte, 32) }
+func (bumpUnsigned) Signers() []string      { return []string{"0xFROM"} }
+func (bumpUnsigned) Meta() port.TxMeta {
+	return port.TxMeta{Nonce: 5, GasFeeCap: "125", GasTipCap: "12"}
+}
 
 type bumpChain struct{ lastReq port.TransferRequest }
 
@@ -30,11 +33,11 @@ func (c *bumpChain) BuildTransfer(_ context.Context, r port.TransferRequest) (po
 	c.lastReq = r
 	return bumpUnsigned{}, nil
 }
-func (c *bumpChain) Broadcast(context.Context, port.UnsignedTx, []byte) (string, error) {
+func (c *bumpChain) Broadcast(context.Context, port.UnsignedTx, map[string][]byte) (string, error) {
 	return "0xnewhash", nil
 }
-func (c *bumpChain) LatestBlock(context.Context) (uint64, error)                 { return 200, nil }
-func (c *bumpChain) ValidateAddress(string) bool                                 { return true }
+func (c *bumpChain) LatestBlock(context.Context) (uint64, error) { return 200, nil }
+func (c *bumpChain) ValidateAddress(string) bool                 { return true }
 func (c *bumpChain) EstimateTransferFee(context.Context, port.TransferRequest) (*big.Int, error) {
 	return big.NewInt(0), nil
 }
@@ -48,7 +51,9 @@ func (c *bumpChain) ScanBlock(context.Context, uint64, []string) ([]port.Transfe
 func (c *bumpChain) ScanTx(context.Context, string, []string) ([]port.Transfer, port.TxConfirmation, error) {
 	return nil, port.TxConfirmation{}, nil
 }
-func (c *bumpChain) NativeBalance(context.Context, string) (*big.Int, error) { return big.NewInt(0), nil }
+func (c *bumpChain) NativeBalance(context.Context, string) (*big.Int, error) {
+	return big.NewInt(0), nil
+}
 func (c *bumpChain) TokenBalance(context.Context, string, string) (*big.Int, error) {
 	return big.NewInt(0), nil
 }
@@ -58,7 +63,7 @@ type bumpSigner struct{}
 func (bumpSigner) CreateAccount(context.Context, string) (port.SignerAccount, error) {
 	return port.SignerAccount{}, nil
 }
-func (bumpSigner) SignDigest(context.Context, string, []byte) ([]byte, error) {
+func (bumpSigner) Sign(context.Context, string, []byte) ([]byte, error) {
 	return make([]byte, 65), nil
 }
 

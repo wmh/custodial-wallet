@@ -63,13 +63,17 @@ type Address struct {
 // signer-private: only the signer package reads EncPrivateKey. In production it
 // moves to a dedicated signer service / KMS.
 type WalletKey struct {
-	ID           uint64 `gorm:"primaryKey"`
-	Address      string `gorm:"size:128;uniqueIndex;not null"`
-	PublicKey    string `gorm:"size:256;not null"` // uncompressed pubkey hex
-	EncType      string `gorm:"size:32;not null"`  // e.g. "aesgcm-kek-v1"
-	EncPrivKey   string `gorm:"type:text;not null"`
-	Nonce        string `gorm:"size:64;not null"`
-	CreatedAt    time.Time
+	ID        uint64 `gorm:"primaryKey"`
+	Address   string `gorm:"size:128;uniqueIndex;not null"`
+	PublicKey string `gorm:"size:256;not null"` // pubkey hex (secp256k1 uncompressed / ed25519 32-byte)
+	// Scheme is the signature scheme of the key: "secp256k1" (EVM) or
+	// "ed25519" (Solana). It tells the signer how to sign. Existing EVM rows
+	// default to secp256k1.
+	Scheme     string `gorm:"size:16;not null;default:secp256k1"`
+	EncType    string `gorm:"size:32;not null"` // e.g. "aesgcm-kek-v1"
+	EncPrivKey string `gorm:"type:text;not null"`
+	Nonce      string `gorm:"size:64;not null"`
+	CreatedAt  time.Time
 }
 
 // Coin is a transferable asset on a chain. ContractAddress empty => native coin.
@@ -97,8 +101,8 @@ type Deposit struct {
 	Chain         string               `gorm:"size:32;not null;uniqueIndex:uq_deposit"`
 	Coin          string               `gorm:"size:32;not null"`
 	BlockNumber   uint64               `gorm:"index;not null"`
-	TxHash        string               `gorm:"size:80;not null;uniqueIndex:uq_deposit"`
-	LogIndex      uint                 `gorm:"not null;uniqueIndex:uq_deposit"` // 0 for native transfers
+	TxHash        string               `gorm:"size:128;not null;uniqueIndex:uq_deposit"` // 128: Solana sigs are base58(64B) ≈ 88 chars
+	LogIndex      uint                 `gorm:"not null;uniqueIndex:uq_deposit"`          // 0 for native transfers
 	FromAddr      string               `gorm:"size:128"`
 	ToAddr        string               `gorm:"size:128;index;not null"`
 	Amount        string               `gorm:"size:80;not null"` // base units
@@ -110,65 +114,65 @@ type Deposit struct {
 
 // Withdrawal is an outbound transfer requested by an account.
 type Withdrawal struct {
-	ID              uint64                `gorm:"primaryKey"`
-	AccountID       uint64                `gorm:"not null;uniqueIndex:uq_withdraw"`
-	ClientWithdrawID string               `gorm:"size:72;not null;uniqueIndex:uq_withdraw"`
-	Chain           string                `gorm:"size:32;not null"`
-	Coin            string                `gorm:"size:32;not null"`
-	FromAddr        string                `gorm:"size:128;not null"`
-	ToAddr          string                `gorm:"size:128;not null"`
-	Amount          string                `gorm:"size:80;not null"` // base units
-	SignMethod      domain.SignMethod     `gorm:"size:16;not null"`
-	Status          domain.WithdrawStatus `gorm:"size:16;not null;index"`
-	TxHash          string                `gorm:"size:80;index"`
-	ErrorReason     string                `gorm:"type:text"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID               uint64                `gorm:"primaryKey"`
+	AccountID        uint64                `gorm:"not null;uniqueIndex:uq_withdraw"`
+	ClientWithdrawID string                `gorm:"size:72;not null;uniqueIndex:uq_withdraw"`
+	Chain            string                `gorm:"size:32;not null"`
+	Coin             string                `gorm:"size:32;not null"`
+	FromAddr         string                `gorm:"size:128;not null"`
+	ToAddr           string                `gorm:"size:128;not null"`
+	Amount           string                `gorm:"size:80;not null"` // base units
+	SignMethod       domain.SignMethod     `gorm:"size:16;not null"`
+	Status           domain.WithdrawStatus `gorm:"size:16;not null;index"`
+	TxHash           string                `gorm:"size:128;index"`
+	ErrorReason      string                `gorm:"type:text"`
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // Transaction is the on-chain tx backing a withdrawal.
 type Transaction struct {
-	ID            uint64          `gorm:"primaryKey"`
-	WithdrawalID  uint64          `gorm:"index;not null"`
-	Chain         string          `gorm:"size:32;not null"`
-	FromAddr      string          `gorm:"size:128;not null;index:idx_tx_nonce"`
-	ToAddr        string          `gorm:"size:128;not null"`
-	Nonce         uint64          `gorm:"not null;index:idx_tx_nonce"`
-	GasLimit      uint64          `gorm:"not null"`
-	GasFeeCap     string          `gorm:"size:80"`
-	GasTipCap     string          `gorm:"size:80"`
-	Value         string          `gorm:"size:80"`
-	InputData     string          `gorm:"type:text"`
-	TxHash        string          `gorm:"size:80;index"`
-	Raw           string          `gorm:"type:text"` // raw signed tx hex
-	Status        domain.TxStatus `gorm:"size:16;not null"`
+	ID             uint64          `gorm:"primaryKey"`
+	WithdrawalID   uint64          `gorm:"index;not null"`
+	Chain          string          `gorm:"size:32;not null"`
+	FromAddr       string          `gorm:"size:128;not null;index:idx_tx_nonce"`
+	ToAddr         string          `gorm:"size:128;not null"`
+	Nonce          uint64          `gorm:"not null;index:idx_tx_nonce"`
+	GasLimit       uint64          `gorm:"not null"`
+	GasFeeCap      string          `gorm:"size:80"`
+	GasTipCap      string          `gorm:"size:80"`
+	Value          string          `gorm:"size:80"`
+	InputData      string          `gorm:"type:text"`
+	TxHash         string          `gorm:"size:128;index"`
+	Raw            string          `gorm:"type:text"` // raw signed tx hex
+	Status         domain.TxStatus `gorm:"size:16;not null"`
 	BlockNumber    uint64
 	Confirmations  uint64
 	GasUsed        uint64
 	FeePaid        string `gorm:"size:80"` // native base units actually paid as gas
 	BroadcastBlock uint64 // head block when (re)broadcast; for stuck-tx detection
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // Concentration is one sweep of a deposit address into a hot wallet. For ERC20
 // it also tracks the gas-funding tx (hot->deposit) that precedes the sweep.
 type Concentration struct {
-	ID          uint64                     `gorm:"primaryKey"`
-	AccountID   uint64                     `gorm:"index;not null"`
-	Chain       string                     `gorm:"size:32;not null;index:idx_conc_chain_status"`
-	Coin        string                     `gorm:"size:32;not null"`
-	FromAddr    string                     `gorm:"size:128;not null"` // deposit address
-	ToAddr      string                     `gorm:"size:128;not null"` // hot wallet (sweep destination)
-	Amount      string                     `gorm:"size:80;not null"`  // base units to sweep
-	GasWallet     string                   `gorm:"size:128"`         // ERC20: fee/hot wallet that funded gas
-	GasFundTx     string                   `gorm:"size:80"`          // ERC20: gasWallet->deposit gas tx
-	GasFundAmount string                   `gorm:"size:80"`          // ERC20: native gas funded to deposit (base units)
-	SweepTx       string                   `gorm:"size:80"`          // the token/native sweep tx
-	Status      domain.ConcentrationStatus `gorm:"size:16;not null;index:idx_conc_chain_status"`
-	ErrorReason string                     `gorm:"type:text"`
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID            uint64                     `gorm:"primaryKey"`
+	AccountID     uint64                     `gorm:"index;not null"`
+	Chain         string                     `gorm:"size:32;not null;index:idx_conc_chain_status"`
+	Coin          string                     `gorm:"size:32;not null"`
+	FromAddr      string                     `gorm:"size:128;not null"` // deposit address
+	ToAddr        string                     `gorm:"size:128;not null"` // hot wallet (sweep destination)
+	Amount        string                     `gorm:"size:80;not null"`  // base units to sweep
+	GasWallet     string                     `gorm:"size:128"`          // ERC20: fee/hot wallet that funded gas
+	GasFundTx     string                     `gorm:"size:128"`          // ERC20: gasWallet->deposit gas tx
+	GasFundAmount string                     `gorm:"size:80"`           // ERC20: native gas funded to deposit (base units)
+	SweepTx       string                     `gorm:"size:128"`          // the token/native sweep tx
+	Status        domain.ConcentrationStatus `gorm:"size:16;not null;index:idx_conc_chain_status"`
+	ErrorReason   string                     `gorm:"type:text"`
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Balance is the credited (confirmed) ledger balance for an address+coin.
@@ -177,8 +181,8 @@ type Balance struct {
 	Address      string `gorm:"size:128;not null;uniqueIndex:uq_balance"`
 	Chain        string `gorm:"size:32;not null"`
 	Coin         string `gorm:"size:32;not null;uniqueIndex:uq_balance"`
-	Amount       string `gorm:"size:80;not null;default:0"`        // base units, confirmed
-	LockedAmount string `gorm:"size:80;not null;default:0"`        // base units, reserved by pending withdrawals
+	Amount       string `gorm:"size:80;not null;default:0"` // base units, confirmed
+	LockedAmount string `gorm:"size:80;not null;default:0"` // base units, reserved by pending withdrawals
 	UpdatedAt    time.Time
 }
 

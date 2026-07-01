@@ -32,11 +32,12 @@ type CryptoConfig struct {
 }
 
 // ChainConfig describes one blockchain endpoint. Kind selects the Chain adapter
-// implementation (currently only "evm").
+// implementation ("evm" or "solana").
 type ChainConfig struct {
 	Name           string `yaml:"name"`
 	Kind           string `yaml:"kind"`
-	ChainID        int64  `yaml:"chain_id"`
+	ChainID        int64  `yaml:"chain_id"`   // EVM only
+	Commitment     string `yaml:"commitment"` // Solana only: "finalized" (default) / "confirmed"
 	RPC            string `yaml:"rpc"`
 	Explorer       string `yaml:"explorer"` // block explorer base URL, e.g. https://sepolia.etherscan.io
 	Confirmations  uint64 `yaml:"confirmations"`
